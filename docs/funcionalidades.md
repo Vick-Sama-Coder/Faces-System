@@ -171,8 +171,11 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
   `clientes`, `fidelizacao`, `anulacoes` e `movimentos` (todos com `de`/`ate` opcionais).
 - O relatório **financeiro** agrega receitas, despesas, fluxo e comparação com o período
   anterior. A área salarial mostra horas em falta, dedução de assiduidade, horas extras,
-  valor a pagar e o detalhe por processamento; a aba de assiduidade permite recalcular
-  faltas e extras e refletir tudo no processamento.
+  valor a pagar e o detalhe por processamento. Para meses ainda sem folha, a assiduidade
+  é calculada a partir dos registos do intervalo e apresentada como estimativa, já
+  incluída no total a pagar e no saldo pendente; ao gerar a folha, o valor processado
+  substitui a estimativa. A aba de assiduidade permite recalcular faltas e extras e
+  refletir tudo no processamento.
 
 ## Gestão de utilizadores (`/gestao-utilizadores`) ✅
 

@@ -589,8 +589,9 @@ Legenda: 🔒 requer sessão · 👑 só `Administrador` · 🛠️ requer a per
 - `PATCH /api/salarios/processamentos/:id/pagar` 🔒(`salarios:gerir`) — `Aprovado` → `Pago`;
   marca as comissões do período como `Paga`. `409` se não estiver aprovado
 - `GET /api/salarios/assiduidade/reducoes?periodo=AAAA-MM` 🔒(`salarios:gerir` ou
-  `relatorios:ler`) — calcula efetividade, `diasConsiderados`, `horasEmFaltaMin`,
-  `valorDeducaoAssiduidade`, `horasExtrasMin` e `valorHorasExtras` sem gravar
+  `relatorios:ler`) — calcula efetividade, `diasConsiderados`, `diasComRegisto`,
+  `dataReferencia`, `horasEmFaltaMin`, `valorDeducaoAssiduidade`, `horasExtrasMin` e
+  `valorHorasExtras` sem gravar
 - `POST /api/salarios/assiduidade/reducoes` 🔒(`salarios:gerir`) — corpo
   `{ periodo: "AAAA-MM" }`; grava as horas em falta, a dedução de assiduidade e as
   horas extras nos processamentos `Preparado`. Pode ser usada novamente depois de
@@ -614,7 +615,10 @@ Legenda: 🔒 requer sessão · 👑 só `Administrador` · 🛠️ requer a per
 > `valor_horas_extras = salario_base × max(0, horas_trabalhadas − horas_previstas) / (10 × dias_no_mês)`.
 > O processamento guarda `total_horas_extras` e `total_horas_em_falta` em minutos.
 > A página de horários usa o mesmo corte e mostra, por funcionário, as horas em falta e
-> as horas extras acumuladas, com os respectivos valores estimados.
+> as horas extras acumuladas, com os respectivos valores estimados. No relatório
+> financeiro, meses sem processamento usam este mesmo cálculo limitado aos dias do
+> intervalo selecionado; a estimativa só entra quando existe pelo menos um registo de
+> assiduidade no mês e o saldo de horas é diferente de zero.
 
 ## Relatórios — `/api/relatorios`
 
@@ -626,6 +630,16 @@ filtro devolve todo o histórico.
   despesas, fluxo, salarios, dividas, gerado_por, gerado_em }`. Em `salarios`, cada
   funcionário inclui `horas_extras_min`, `valor_horas_extras`, `horas_em_falta_min` e
   `valor_deducao_assiduidade`; o `resumo` agrega os mesmos campos e o total de deduções.
+  Quando um mês do intervalo ainda não tem processamento, o relatório calcula a
+  assiduidade em memória (limitada aos dias do intervalo) e acrescenta
+  `horas_extras_estimadas_min`, `valor_horas_extras_estimado`,
+  `horas_em_falta_estimadas_min`, `valor_deducao_assiduidade_estimada`,
+  `assiduidade_estimada` e `meses_assiduidade_estimada`. Esses valores já entram em
+  `total_a_pagar` e `saldo_pendente`; `total_processado` continua a somar apenas folhas
+  gravadas. O resumo expõe os mesmos totais estimados em
+  `horas_extras_estimadas_min`, `valor_horas_extras_estimado`,
+  `horas_em_falta_estimadas_min`, `valor_deducao_assiduidade_estimada` e
+  `assiduidade_estimada`.
 - `GET /api/relatorios/caixa?de=&ate=` — `{ entradas, saidas, levantamentos, sessoes }`
 - `GET /api/relatorios/servicos?de=&ate=` — serviços mais realizados
 - `GET /api/relatorios/funcionarios?de=&ate=` — serviços e comissões por funcionário

@@ -168,6 +168,20 @@ test("meses passados contam o mes inteiro e meses futuros valem zero", () => {
     assert.equal(futuro.hojeNoPeriodo, false);
 });
 
+test("limita a estimativa aos dias do intervalo pedido pelo relatorio", async () => {
+    const executor = criarExecutor([linha(1, 0, 5_000, 10)]);
+
+    const [reducao] = await computarReducoesAssiduidade(
+        "2026-10",
+        executor,
+        { de: "2026-10-01", ate: "2026-10-15" }
+    );
+
+    assert.equal(reducao.diasConsiderados, 15);
+    assert.equal(reducao.previstas, 15 * MINUTOS_PREVISTAS_DIA);
+    assert.equal(reducao.dataReferencia, "2026-10-15");
+});
+
 test("rejeita período inválido antes de consultar a base de dados", async () => {
     let consultado = false;
     const executor = {

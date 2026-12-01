@@ -631,6 +631,19 @@
     line-height: 1.5;
 }
 
+.relatorio-note-estimativa {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--warning-text);
+    font-weight: 600;
+}
+
+.relatorio-note-estimativa svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
 /* Equipa e clientes */
 
 .relatorio-team-list {
@@ -838,6 +851,12 @@
 
 .relatorio-stat-mini span svg {
     flex-shrink: 0;
+}
+
+.relatorio-stat-mini-nota {
+    color: var(--warning-text);
+    font-size: 10px;
+    font-weight: 600;
 }
 
 .relatorio-stat-mini strong {
@@ -1433,6 +1452,28 @@
 .relatorio-payroll-extra small {
     color: var(--text-muted);
     font-size: 10px;
+    white-space: nowrap;
+}
+
+.relatorio-payroll-extra .relatorio-payroll-estimado {
+    color: var(--warning-text);
+    font-weight: 600;
+    white-space: normal;
+}
+
+.relatorio-payroll-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    width: fit-content;
+    margin-top: 3px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--warning-soft);
+    color: var(--warning-text);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.4;
     white-space: nowrap;
 }
 

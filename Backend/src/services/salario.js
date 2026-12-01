@@ -245,19 +245,26 @@ export const FATOR_HORAS_EXTRAS = 1;
 //corte, sem gravar nada. Devolve todos os funcionarios (mesmo com saldo 0)
 //para o relatorio poder mostrar a efetividade; quem aplica decide o que fazer
 //com valor 0.
-export const computarReducoesAssiduidade = async (periodo, executor = db) => {
+export const computarReducoesAssiduidade = async (periodo, executor = db, limites = {}) => {
     const {
-        inicio,
-        fim,
+        inicio: inicioMes,
+        fim: fimMes,
         diasNoMes,
-        hoje,
-        diasAteOntem,
-        hojeNoPeriodo
+        hoje
     } = diasConsideradosNoPeriodo(periodo);
+
+    // O relatorio pode pedir apenas uma parte do mes. O calculo restringe-se a
+    // essa janela, mas o valor da hora continua a usar as horas do mes completo.
+    const inicio = limites.de && limites.de > inicioMes ? limites.de : inicioMes;
+    const fimLimite = limites.ate && limites.ate < fimMes ? limites.ate : fimMes;
+    const ontem = adicionarDias(hoje, -1);
+    const limiteAteOntem = ontem < inicio ? null : (ontem > fimLimite ? fimLimite : ontem);
+    const diasAteOntem = limiteAteOntem ? diferencaEmDias(inicio, limiteAteOntem) + 1 : 0;
+    const hojeNoPeriodo = hoje >= inicio && hoje <= fimLimite;
     const previstasMesMin = diasNoMes * MINUTOS_PREVISTAS_DIA;
     // Hoje so entra na soma das horas trabalhadas depois de fechado; por isso
     // a consulta vai ate hoje (para saber se fechou) mas o total e separado.
-    const limiteConsulta = hoje < fim ? hoje : fim;
+    const limiteConsulta = hoje < fimLimite ? hoje : fimLimite;
     const resultado = await executor.execute(sql`
         with registos as (
             select
@@ -376,7 +383,8 @@ export const computarReducoesAssiduidade = async (periodo, executor = db) => {
             previstas: previstasMin,
             previstasMes: previstasMesMin,
             diasConsiderados,
-            dataReferencia: hoje,
+            diasComRegisto,
+            dataReferencia: limiteConsulta,
             incluiHoje,
             horasEmFalta: horasEmFaltaMin / 60,
             horasEmFaltaMin,
@@ -390,7 +398,7 @@ export const computarReducoesAssiduidade = async (periodo, executor = db) => {
             semRegistos,
             temProcessamento: Boolean(linha.tem_processamento),
             tipo: TIPO_DEDUCAO_ASSIDUIDADE,
-            descricao: `Desconto proporcional por assiduidade (${(horasEmFaltaMin / 60).toFixed(1)} horas em falta até ${hoje})`
+            descricao: `Desconto proporcional por assiduidade (${(horasEmFaltaMin / 60).toFixed(1)} horas em falta até ${limiteConsulta})`
         };
     });
 };

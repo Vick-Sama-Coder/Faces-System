@@ -122,6 +122,11 @@ function formatarMesCurto(chave) {
     }).replace(".", "");
 }
 
+function formatarMeses(meses) {
+    const lista = (Array.isArray(meses) ? meses : []).filter(Boolean);
+    return lista.map(formatarMesCurto).join(", ");
+}
+
 function isoData(data) {
     return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`;
 }
@@ -351,6 +356,15 @@ function Relatorio() {
     const valorHorasExtrasEquipa = Number(salarioResumo.valor_horas_extras) || 0;
     const horasEmFaltaEquipa = Number(salarioResumo.horas_em_falta_min) || 0;
     const valorDeducaoAssiduidadeEquipa = Number(salarioResumo.valor_deducao_assiduidade) || 0;
+    const horasExtrasEstimadasEquipa = Number(salarioResumo.horas_extras_estimadas_min) || 0;
+    const valorHorasExtrasEstimadoEquipa = Number(salarioResumo.valor_horas_extras_estimado) || 0;
+    const horasEmFaltaEstimadasEquipa = Number(salarioResumo.horas_em_falta_estimadas_min) || 0;
+    const valorDeducaoAssiduidadeEstimadaEquipa = Number(salarioResumo.valor_deducao_assiduidade_estimada) || 0;
+    const temAssiduidadeEstimada = Boolean(salarioResumo.assiduidade_estimada)
+        || salariosFuncionarios.some((funcionario) => funcionario.assiduidade_estimada);
+    const mesesAssiduidadeEstimadaEquipa = [...new Set(
+        salariosFuncionarios.flatMap((funcionario) => funcionario.meses_assiduidade_estimada || [])
+    )].sort();
     const deducoesEquipa = Number(salarioResumo.deducoes) || 0;
     const totalAPagarEquipa = Number(salarioResumo.total_a_pagar) || 0;
     const totalPagoEquipa = Number(salarioResumo.total_pago) || 0;
@@ -602,7 +616,24 @@ function Relatorio() {
         ));
         adicionar();
         adicionar("SALARIOS E COMISSOES");
-        adicionar("Funcionario", "Salario fixo", "Comissoes", "Horas extras (min)", "Valor horas extras", "Horas em falta (min)", "Deducao assiduidade", "Deducoes totais", "Total a pagar", "Total pago", "Saldo pendente");
+        adicionar(
+            "Funcionario",
+            "Salario fixo",
+            "Comissoes",
+            "Horas extras (min)",
+            "Valor horas extras",
+            "Horas em falta (min)",
+            "Deducao assiduidade",
+            "Deducoes totais",
+            "Horas extras estimadas (min)",
+            "Valor extras estimado",
+            "Horas em falta estimadas (min)",
+            "Deducao assiduidade estimada",
+            "Meses estimados",
+            "Total a pagar",
+            "Total pago",
+            "Saldo pendente"
+        );
         salariosFiltrados.forEach((funcionario) => adicionar(
             funcionario.funcionario_nome,
             funcionario.salario_fixo,
@@ -612,6 +643,11 @@ function Relatorio() {
             funcionario.horas_em_falta_min,
             funcionario.valor_deducao_assiduidade,
             funcionario.deducoes,
+            funcionario.horas_extras_estimadas_min,
+            funcionario.valor_horas_extras_estimado,
+            funcionario.horas_em_falta_estimadas_min,
+            funcionario.valor_deducao_assiduidade_estimada,
+            formatarMeses(funcionario.meses_assiduidade_estimada),
             funcionario.total_a_pagar,
             funcionario.total_pago,
             funcionario.saldo_pendente
@@ -662,6 +698,15 @@ function Relatorio() {
                         Horas extras: {formatarMoeda(valorHorasExtrasEquipa)} ({formatarDuracaoMinutos(horasExtrasEquipa)}) ·
                         Faltas: {formatarMoeda(valorDeducaoAssiduidadeEquipa)} ({formatarDuracaoMinutos(horasEmFaltaEquipa)})
                     </p>
+                    {temAssiduidadeEstimada && (
+                        <p>
+                            Inclui estimativas sem folha ({formatarMeses(mesesAssiduidadeEstimadaEquipa)}):{" "}
+                            {formatarMoeda(valorHorasExtrasEstimadoEquipa)} em horas extras
+                            ({formatarDuracaoMinutos(horasExtrasEstimadasEquipa)}) e{" "}
+                            {formatarMoeda(valorDeducaoAssiduidadeEstimadaEquipa)} em faltas
+                            ({formatarDuracaoMinutos(horasEmFaltaEstimadasEquipa)}).
+                        </p>
+                    )}
                 </div>
 
                 <header className="admin-page-header">
@@ -839,6 +884,9 @@ function Relatorio() {
                             <article className="relatorio-stat-mini danger">
                                 <span><PiggyBank size={18} /> A pagar a equipa</span>
                                 <strong>{formatarMoeda(valoresPagar)}</strong>
+                                {temAssiduidadeEstimada && (
+                                    <small className="relatorio-stat-mini-nota">inclui assiduidade estimada</small>
+                                )}
                             </article>
                             <article className="relatorio-stat-mini warning">
                                 <span><Banknote size={18} /> Salario fixo</span>
@@ -1570,7 +1618,14 @@ function Relatorio() {
                                                             const estado = processamentoAtual?.estado || "Por processar";
                                                             return (
                                                                 <tr key={funcionario.funcionario_id}>
-                                                                    <td>{funcionario.funcionario_nome}</td>
+                                                                    <td>
+                                                                        <div>{funcionario.funcionario_nome}</div>
+                                                                        {funcionario.assiduidade_estimada && (
+                                                                            <small className="relatorio-payroll-tag">
+                                                                                inclui assiduidade estimada
+                                                                            </small>
+                                                                        )}
+                                                                    </td>
                                                                     <td>
                                                                         {formatarDataCurta(salarioResumo.referencia_inicio)} —{" "}
                                                                         {formatarDataCurta(salarioResumo.referencia_fim)}
@@ -1597,8 +1652,9 @@ function Relatorio() {
 
                                         <p className="relatorio-note">
                                             As comissoes elegiveis ainda nao processadas entram no total a pagar da equipa.
-                                            O modulo de despesas nao tem estado de pagamento, por isso os gastos registados sao
-                                            tratados como pagos no fluxo de caixa.
+                                            Quando um mes ainda nao tem folha, a assiduidade e estimada a partir dos registos
+                                            e tambem entra no total. O modulo de despesas nao tem estado de pagamento, por isso
+                                            os gastos registados sao tratados como pagos no fluxo de caixa.
                                         </p>
                                     </article>
                                 </div>
@@ -1611,7 +1667,10 @@ function Relatorio() {
                                     <header className="relatorio-card-header">
                                         <div>
                                             <h2>Salarios e comissoes da equipa</h2>
-                                            <p>Quanto o salao tem a pagar, separando salario fixo, comissoes, horas extras e deducoes</p>
+                                            <p>
+                                                Quanto o salao tem a pagar, separando salario fixo, comissoes, horas extras e
+                                                deducoes. Meses ainda sem folha entram como estimativa de assiduidade.
+                                            </p>
                                         </div>
                                         <button
                                             type="button"
@@ -1628,13 +1687,23 @@ function Relatorio() {
                                         <div>
                                             <span>Total a pagar a equipa</span>
                                             <strong>{formatarMoeda(totalAPagarEquipa)}</strong>
-                                            <small>Salario fixo + comissoes + horas extras - deducoes (inclui assiduidade)</small>
+                                            <small>
+                                                Salario fixo + comissoes + horas extras - deducoes (inclui assiduidade
+                                                processada e estimada)
+                                            </small>
                                         </div>
                                         <div className="relatorio-payroll-highlight-meta">
                                             <span><Banknote size={14} /> Fixo {formatarMoeda(salarioFixo)}</span>
                                             <span><Percent size={14} /> Comissoes {formatarMoeda(comissoesEquipa)}</span>
                                             <span><TrendingUp size={14} /> Extras {formatarMoeda(valorHorasExtrasEquipa)}</span>
                                             <span><AlertCircle size={14} /> Faltas {formatarMoeda(valorDeducaoAssiduidadeEquipa)}</span>
+                                            {temAssiduidadeEstimada && (
+                                                <span>
+                                                    <Calculator size={14} /> Sem folha (ja no total):{" "}
+                                                    +{formatarMoeda(valorHorasExtrasEstimadoEquipa)} extras /{" "}
+                                                    -{formatarMoeda(valorDeducaoAssiduidadeEstimadaEquipa)} faltas
+                                                </span>
+                                            )}
                                             <span><CheckCircle2 size={14} /> Pago {formatarMoeda(totalPagoEquipa)}</span>
                                         </div>
                                     </div>
@@ -1645,8 +1714,34 @@ function Relatorio() {
                                                 {[
                                                     { label: "Salario fixo", valor: salarioFixo, nota: `${salarioResumo.dias_referencia || 0} dia(s) em ${salarioResumo.meses_referencia || 1} mes(es)` },
                                                     { label: "Comissoes acumuladas", valor: comissoesEquipa, nota: `${formatarMoeda(salarioResumo.comissoes_pendentes)} pendentes` },
-                                                    { label: "Horas extras", valor: valorHorasExtrasEquipa, nota: `${formatarDuracaoMinutos(horasExtrasEquipa)} acima da meta` },
-                                                    { label: "Horas em falta", valor: valorDeducaoAssiduidadeEquipa, nota: `${formatarDuracaoMinutos(horasEmFaltaEquipa)} nao trabalhadas` },
+                                                    {
+                                                        label: "Horas extras",
+                                                        valor: valorHorasExtrasEquipa,
+                                                        nota: `${formatarDuracaoMinutos(horasExtrasEquipa)} acima da meta`
+                                                            + (valorHorasExtrasEstimadoEquipa > 0
+                                                                ? `; ${formatarMoeda(valorHorasExtrasEstimadoEquipa)} estimados sem folha`
+                                                                : "")
+                                                    },
+                                                    {
+                                                        label: "Horas em falta",
+                                                        valor: valorDeducaoAssiduidadeEquipa,
+                                                        nota: `${formatarDuracaoMinutos(horasEmFaltaEquipa)} nao trabalhadas`
+                                                            + (valorDeducaoAssiduidadeEstimadaEquipa > 0
+                                                                ? `; ${formatarMoeda(valorDeducaoAssiduidadeEstimadaEquipa)} estimados sem folha`
+                                                                : "")
+                                                    },
+                                                    ...(temAssiduidadeEstimada ? [
+                                                        {
+                                                            label: "Extras estimadas",
+                                                            valor: valorHorasExtrasEstimadoEquipa,
+                                                            nota: `${formatarDuracaoMinutos(horasExtrasEstimadasEquipa)} em meses sem folha; ja incluidas no total`
+                                                        },
+                                                        {
+                                                            label: "Faltas estimadas",
+                                                            valor: valorDeducaoAssiduidadeEstimadaEquipa,
+                                                            nota: `${formatarDuracaoMinutos(horasEmFaltaEstimadasEquipa)} em meses sem folha; ja incluidas no total`
+                                                        }
+                                                    ] : []),
                                                     { label: "Deducoes totais", valor: deducoesEquipa, nota: "assiduidade, adiantamentos e ajustes" },
                                                     { label: "Total a pagar", valor: totalAPagarEquipa, nota: "valor liquido devido" },
                                                     { label: "Total pago", valor: totalPagoEquipa, nota: "processamentos liquidados" },
@@ -1668,10 +1763,19 @@ function Relatorio() {
                                             </p>
 
                                             <p className="relatorio-note">
-                                                As horas em falta, as horas extras e os respetivos valores sao lidos dos
-                                                processamentos. Se o mes ainda nao estiver processado, use a aba de assiduidade
-                                                para gerar ou recalcular a folha.
+                                                As horas em falta, as horas extras e os respetivos valores usam os
+                                                processamentos do periodo. Para meses ainda sem folha, o relatorio calcula
+                                                uma estimativa a partir dos registos de assiduidade e inclui-a no total a
+                                                pagar; ao gerar a folha, a estimativa e substituida pelo valor processado.
                                             </p>
+
+                                            {temAssiduidadeEstimada && (
+                                                <p className="relatorio-note relatorio-note-estimativa">
+                                                    <Calculator size={13} />
+                                                    Estimativas sem folha incluidas:{" "}
+                                                    {formatarMeses(mesesAssiduidadeEstimadaEquipa)}.
+                                                </p>
+                                            )}
 
                                             {salariosFiltrados.length === 0 ? (
                                                 <Vazio
@@ -1720,6 +1824,12 @@ function Relatorio() {
                                                                                     {funcionario.cargo || "Equipa"}
                                                                                     {funcionario.estado !== "Ativo" ? " - Inativo" : ""}
                                                                                 </small>
+                                                                                {funcionario.assiduidade_estimada && (
+                                                                                    <span className="relatorio-payroll-tag">
+                                                                                        estimado{" "}
+                                                                                        {formatarMeses(funcionario.meses_assiduidade_estimada)}
+                                                                                    </span>
+                                                                                )}
                                                                             </div>
                                                                         </div>
                                                                     </td>
@@ -1729,12 +1839,28 @@ function Relatorio() {
                                                                         <div className="relatorio-payroll-extra">
                                                                             <strong>{formatarMoeda(funcionario.valor_horas_extras)}</strong>
                                                                             <small>{formatarDuracaoMinutos(funcionario.horas_extras_min)}</small>
+                                                                            {Number(funcionario.valor_horas_extras_estimado) > 0 && (
+                                                                                <small className="relatorio-payroll-estimado">
+                                                                                    inclui{" "}
+                                                                                    {formatarMoeda(funcionario.valor_horas_extras_estimado)} (
+                                                                                    {formatarDuracaoMinutos(funcionario.horas_extras_estimadas_min)})
+                                                                                    {" "}estimados
+                                                                                </small>
+                                                                            )}
                                                                         </div>
                                                                     </td>
                                                                     <td>
                                                                         <div className="relatorio-payroll-extra">
                                                                             <strong>{formatarMoeda(funcionario.valor_deducao_assiduidade)}</strong>
                                                                             <small>{formatarDuracaoMinutos(funcionario.horas_em_falta_min)}</small>
+                                                                            {Number(funcionario.valor_deducao_assiduidade_estimada) > 0 && (
+                                                                                <small className="relatorio-payroll-estimado">
+                                                                                    inclui{" "}
+                                                                                    {formatarMoeda(funcionario.valor_deducao_assiduidade_estimada)} (
+                                                                                    {formatarDuracaoMinutos(funcionario.horas_em_falta_estimadas_min)})
+                                                                                    {" "}estimados
+                                                                                </small>
+                                                                            )}
                                                                         </div>
                                                                     </td>
                                                                     <td>{formatarMoeda(funcionario.deducoes)}</td>
@@ -1779,7 +1905,8 @@ function Relatorio() {
                                                         </button>
                                                     </div>
 
-                                                    {funcionarioSalarioExpandido.processamentos.length === 0 ? (
+                                                    {funcionarioSalarioExpandido.processamentos.length === 0
+                                                        && !funcionarioSalarioExpandido.assiduidade_estimada ? (
                                                         <p className="relatorio-note">
                                                             Ainda nao existe processamento salarial para este periodo. Os valores acima
                                                             sao a estimativa de salario fixo e comissoes acumuladas.
@@ -1829,6 +1956,47 @@ function Relatorio() {
                                                                             </td>
                                                                         </tr>
                                                                     ))}
+                                                                    {funcionarioSalarioExpandido.assiduidade_estimada && (
+                                                                        <tr>
+                                                                            <td>
+                                                                                <div className="relatorio-payroll-extra">
+                                                                                    <strong>
+                                                                                        {formatarMeses(funcionarioSalarioExpandido.meses_assiduidade_estimada)}
+                                                                                    </strong>
+                                                                                    <small>sem folha processada</small>
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>—</td>
+                                                                            <td>—</td>
+                                                                            <td>
+                                                                                <div className="relatorio-payroll-extra">
+                                                                                    <strong>
+                                                                                        {formatarMoeda(funcionarioSalarioExpandido.valor_horas_extras_estimado)}
+                                                                                    </strong>
+                                                                                    <small>
+                                                                                        {formatarDuracaoMinutos(funcionarioSalarioExpandido.horas_extras_estimadas_min)}
+                                                                                    </small>
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>
+                                                                                <div className="relatorio-payroll-extra">
+                                                                                    <strong>
+                                                                                        {formatarMoeda(funcionarioSalarioExpandido.valor_deducao_assiduidade_estimada)}
+                                                                                    </strong>
+                                                                                    <small>
+                                                                                        {formatarDuracaoMinutos(funcionarioSalarioExpandido.horas_em_falta_estimadas_min)}
+                                                                                    </small>
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>
+                                                                                {formatarMoeda(funcionarioSalarioExpandido.valor_deducao_assiduidade_estimada)}
+                                                                            </td>
+                                                                            <td>—</td>
+                                                                            <td>
+                                                                                <span className="relatorio-pill warning">Estimado</span>
+                                                                            </td>
+                                                                        </tr>
+                                                                    )}
                                                                 </tbody>
                                                             </table>
                                                         </div>
@@ -2243,7 +2411,8 @@ function Relatorio() {
                                         <>
                                             <p className="relatorio-note">
                                                 Corte de cálculo: {formatarDataCurta(reducoesFiltradas[0]?.dataReferencia)}.
-                                                Dias anteriores contam sempre; hoje só entra depois de fechado.
+                                                Os dias anteriores ao corte contam sempre; o proprio dia do corte só
+                                                entra depois de fechado.
                                             </p>
                                             <div className="relatorio-table-scroll">
                                                 <table className="admin-table relatorio-table relatorio-reducao-table">

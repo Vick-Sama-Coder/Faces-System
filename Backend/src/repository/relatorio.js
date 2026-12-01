@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import db from '../db/client.js';
+import { computarReducoesAssiduidade } from '../services/salario.js';
 
 //partilhar a condicao de periodo evita que os relatorios contem intervalos diferentes
 const periodo = (coluna, de, ate) => sql`
@@ -221,6 +222,42 @@ const formatarDataIso = (data) => {
     const mes = String(data.getMonth() + 1).padStart(2, "0");
     const dia = String(data.getDate()).padStart(2, "0");
     return `${ano}-${mes}-${dia}`;
+};
+
+// Meses (AAAA-MM) tocados pelo intervalo. O relatorio usa-os para estimar a
+// assiduidade de meses que ainda nao tem processamento salarial.
+const mesesDoIntervalo = (de, ate) => {
+    const inicio = new Date(`${de}T00:00:00Z`);
+    const fim = new Date(`${ate}T00:00:00Z`);
+
+    if (Number.isNaN(inicio.getTime()) || Number.isNaN(fim.getTime()) || inicio > fim) {
+        return [];
+    }
+
+    const meses = [];
+    const cursor = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth(), 1));
+    const limite = new Date(Date.UTC(fim.getUTCFullYear(), fim.getUTCMonth(), 1));
+
+    while (cursor <= limite) {
+        meses.push(`${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, "0")}`);
+        cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+    }
+
+    return meses;
+};
+
+// Limita um mes ao intervalo pedido no relatorio, para a estimativa de
+// assiduidade nao contar dias que estao fora do periodo selecionado.
+const limitesDoMesNoIntervalo = (mes, de, ate) => {
+    const [ano, numeroMes] = mes.split("-").map(Number);
+    const ultimoDia = new Date(Date.UTC(ano, numeroMes, 0)).getUTCDate();
+    const inicioMes = `${mes}-01`;
+    const fimMes = `${mes}-${String(ultimoDia).padStart(2, "0")}`;
+
+    return {
+        de: de && de > inicioMes ? de : inicioMes,
+        ate: ate && ate < fimMes ? ate : fimMes
+    };
 };
 
 //comparar com o intervalo anterior de igual duracao torna as variacoes justas
@@ -565,6 +602,32 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
         funcionarios({ de, ate })
     ]);
 
+    const mesesDoPeriodoSalarial = mesesDoIntervalo(salarioDe, salarioAte);
+    const processadosPorFuncionarioMes = new Set(
+        processamentos.rows.map((linha) => (
+            `${linha.funcionario_id}:${String(linha.periodo_inicio).slice(0, 7)}`
+        ))
+    );
+    const funcionariosAtivos = base.rows.filter((funcionario) => funcionario.estado === "Ativo");
+    const mesesParaEstimar = mesesDoPeriodoSalarial.filter((mes) => (
+        funcionariosAtivos.some((funcionario) => (
+            !processadosPorFuncionarioMes.has(`${funcionario.funcionario_id}:${mes}`)
+        ))
+    ));
+    const estimativasPorMes = new Map();
+
+    await Promise.all(mesesParaEstimar.map(async (mes) => {
+        const reducoes = await computarReducoesAssiduidade(
+            mes,
+            db,
+            limitesDoMesNoIntervalo(mes, salarioDe, salarioAte)
+        );
+        estimativasPorMes.set(
+            mes,
+            new Map(reducoes.map((reducao) => [reducao.funcionario_id, reducao]))
+        );
+    }));
+
     const fixoPorFuncionario = new Map(fixo.rows.map((linha) => [linha.funcionario_id, linha]));
     const comissoesPorFuncionario = new Map(comissoes.rows.map((linha) => [linha.funcionario_id, linha]));
     const deducoesPorFuncionario = new Map(deducoes.rows.map((linha) => [linha.funcionario_id, linha]));
@@ -587,14 +650,46 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
 
         const salarioFixo = Number(fixoLinha.salario_fixo) || 0;
         const totalComissoes = Number(comissaoLinha.comissoes) || 0;
+
+        // Meses sem folha: calcula a assiduidade em memoria para o relatorio nao
+        // mostrar zero enquanto o processamento ainda nao foi gerado. So entra
+        // quando existe pelo menos um registo no mes (evita descontar meses
+        // antigos que nunca tiveram assiduidade lancada).
+        let horasExtrasEstimadasMin = 0;
+        let valorHorasExtrasEstimado = 0;
+        let horasEmFaltaEstimadasMin = 0;
+        let valorDeducaoAssiduidadeEstimada = 0;
+        const mesesAssiduidadeEstimada = [];
+
+        for (const mes of mesesParaEstimar) {
+            if (processadosPorFuncionarioMes.has(`${funcionario.funcionario_id}:${mes}`)) continue;
+
+            const reducao = estimativasPorMes.get(mes)?.get(funcionario.funcionario_id);
+            if (!reducao || Number(reducao.diasComRegisto) <= 0) continue;
+
+            const extrasMesMin = Math.round(Number(reducao.horasExtrasMin) || 0);
+            const faltaMesMin = Math.round(Number(reducao.horasEmFaltaMin) || 0);
+            if (extrasMesMin === 0 && faltaMesMin === 0) continue;
+
+            horasExtrasEstimadasMin += extrasMesMin;
+            valorHorasExtrasEstimado += Number(reducao.valorHorasExtras) || 0;
+            horasEmFaltaEstimadasMin += faltaMesMin;
+            valorDeducaoAssiduidadeEstimada += Number(reducao.valor) || 0;
+            mesesAssiduidadeEstimada.push(mes);
+        }
+
         const totalHorasExtrasMin = listaProcessamentos
-            .reduce((soma, processamento) => soma + (Number(processamento.total_horas_extras) || 0), 0);
+            .reduce((soma, processamento) => soma + (Number(processamento.total_horas_extras) || 0), 0)
+            + horasExtrasEstimadasMin;
         const valorHorasExtras = listaProcessamentos
-            .reduce((soma, processamento) => soma + (Number(processamento.valor_horas_extras) || 0), 0);
+            .reduce((soma, processamento) => soma + (Number(processamento.valor_horas_extras) || 0), 0)
+            + valorHorasExtrasEstimado;
         const totalHorasEmFaltaMin = listaProcessamentos
-            .reduce((soma, processamento) => soma + (Number(processamento.total_horas_em_falta) || 0), 0);
+            .reduce((soma, processamento) => soma + (Number(processamento.total_horas_em_falta) || 0), 0)
+            + horasEmFaltaEstimadasMin;
         const valorDeducaoAssiduidade = listaProcessamentos
-            .reduce((soma, processamento) => soma + (Number(processamento.valor_deducao_assiduidade) || 0), 0);
+            .reduce((soma, processamento) => soma + (Number(processamento.valor_deducao_assiduidade) || 0), 0)
+            + valorDeducaoAssiduidadeEstimada;
         // A deducao de assiduidade tambem e guardada como deducao_salarial. Se o
         // processamento a tiver no campo mas nao na lista (dados antigos), entra
         // na mesma no total para o relatorio nao esconder o desconto.
@@ -624,6 +719,12 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
             valor_horas_extras: valorHorasExtras,
             horas_em_falta_min: totalHorasEmFaltaMin,
             valor_deducao_assiduidade: valorDeducaoAssiduidade,
+            horas_extras_estimadas_min: horasExtrasEstimadasMin,
+            valor_horas_extras_estimado: valorHorasExtrasEstimado,
+            horas_em_falta_estimadas_min: horasEmFaltaEstimadasMin,
+            valor_deducao_assiduidade_estimada: valorDeducaoAssiduidadeEstimada,
+            assiduidade_estimada: mesesAssiduidadeEstimada.length > 0,
+            meses_assiduidade_estimada: mesesAssiduidadeEstimada,
             deducoes: totalDeducoes,
             total_a_pagar: totalAPagar,
             total_pago: totalPago,
@@ -659,6 +760,12 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
             valor_horas_extras: 0,
             horas_em_falta_min: 0,
             valor_deducao_assiduidade: 0,
+            horas_extras_estimadas_min: 0,
+            valor_horas_extras_estimado: 0,
+            horas_em_falta_estimadas_min: 0,
+            valor_deducao_assiduidade_estimada: 0,
+            assiduidade_estimada: false,
+            meses_assiduidade_estimada: [],
             deducoes: 0,
             total_a_pagar: 0,
             total_pago: totalPago,
@@ -706,6 +813,11 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
             valor_horas_extras: somar("valor_horas_extras"),
             horas_em_falta_min: somar("horas_em_falta_min"),
             valor_deducao_assiduidade: somar("valor_deducao_assiduidade"),
+            horas_extras_estimadas_min: somar("horas_extras_estimadas_min"),
+            valor_horas_extras_estimado: somar("valor_horas_extras_estimado"),
+            horas_em_falta_estimadas_min: somar("horas_em_falta_estimadas_min"),
+            valor_deducao_assiduidade_estimada: somar("valor_deducao_assiduidade_estimada"),
+            assiduidade_estimada: linhas.some((linha) => linha.assiduidade_estimada),
             deducoes: somar("deducoes"),
             total_a_pagar: somar("total_a_pagar"),
             total_processado: totalProcessado,
