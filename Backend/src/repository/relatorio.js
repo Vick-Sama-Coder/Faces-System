@@ -90,7 +90,10 @@ const funcionarios = async ({ de, ate } = {}) => {
                coalesce(t.total_servicos, 0)::int as total_servicos,
                coalesce((select sum(co.valor_comissao)
                            from comissao co
+                           join atendimento_servico es on es.id = co.atendimento_servico_id
+                           join atendimento a on a.id = es.atendimento_id
                           where co.funcionario_id = f.id
+                            and (a.estado <> 'Anulado' or co.estado = 'Paga')
                             and (${periodo(sql`co.criado_em::date`, de, ate)})), 0)::int as total_comissoes
            from funcionario f
            left join (
@@ -341,7 +344,10 @@ const resumoFinanceiro = async ({ de, ate } = {}) => {
                          and (${periodo(sql`d.data_compra`, de, ate)})), 0)::int as despesas_quantidade,
             coalesce((select sum(co.valor_comissao)
                         from comissao co
-                       where (${periodo(sql`co.criado_em::date`, de, ate)})), 0)::int as comissoes_geradas,
+                        join atendimento_servico es on es.id = co.atendimento_servico_id
+                        join atendimento a on a.id = es.atendimento_id
+                       where (a.estado <> 'Anulado' or co.estado = 'Paga')
+                         and (${periodo(sql`co.criado_em::date`, de, ate)})), 0)::int as comissoes_geradas,
             coalesce((select sum(m.valor)
                         from movimento_caixa m
                        where m.estado = 'Ativo'
@@ -565,8 +571,11 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
                    coalesce(sum(co.valor_comissao) filter (where co.estado = 'Paga'), 0)::int as comissoes_pagas,
                    count(*)::int as comissoes_quantidade
               from comissao co
+              join atendimento_servico es on es.id = co.atendimento_servico_id
+              join atendimento a on a.id = es.atendimento_id
              cross join limites l
              where co.criado_em::date between l.de and l.ate
+               and (a.estado <> 'Anulado' or co.estado = 'Paga')
              group by co.funcionario_id
         `),
         db.execute(sql`

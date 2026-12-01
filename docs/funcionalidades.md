@@ -161,6 +161,8 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
   as horas acima da meta ao valor da hora normal.
 - Deduções configuráveis, aprovação (`salarios:aprovar`) e pagamento; ao pagar, as
   comissões do período passam a `Paga`.
+- Comissões ainda elegíveis de atendimentos anulados não entram no processamento;
+  as já pagas permanecem no histórico salarial.
 - Sem interface dedicada; operações disponíveis por API.
 
 ## Relatórios (`/relatorio`) ✅

@@ -417,6 +417,8 @@ Legenda: 🔒 requer sessão · 👑 só `Administrador` · 🛠️ requer a per
 
 > A taxa é a específica do serviço (`comissao_config`) ou, na sua ausência, a geral do
 > funcionário; a base é o `valor_final` do serviço. A geração é idempotente.
+> Comissões ainda `Elegivel` de atendimentos anulados não entram no processamento
+> salarial; as que já foram pagas mantêm-se no histórico.
 
 ---
 

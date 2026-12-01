@@ -1,6 +1,8 @@
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import db from '../db/client.js';
 import {
+    atendimento,
+    atendimentoServico,
     comissao,
     deducaoSalarial,
     funcionario,
@@ -88,15 +90,20 @@ const findFuncionariosAtivos = async (executor) => {
         .orderBy(asc(funcionario.nome));
 };
 
-//excluir as ja pagas evita que a mesma comissao entre em dois processamentos (RN05)
+//excluir as ja pagas evita que a mesma comissao entre em dois processamentos (RN05).
+//Comissoes de atendimentos anulados nunca entram na folha: as ja pagas ficam no
+//historico salarial e as Elegivel sao invalidas.
 const somaComissoes = async (executor, funcionario_id, periodo_inicio, periodo_fim) => {
     const [linha] = await executor.select({
         total: sql`coalesce(sum(${comissao.valor_comissao}), 0)::int`
     })
         .from(comissao)
+        .innerJoin(atendimentoServico, eq(atendimentoServico.id, comissao.atendimento_servico_id))
+        .innerJoin(atendimento, eq(atendimento.id, atendimentoServico.atendimento_id))
         .where(and(
             eq(comissao.funcionario_id, funcionario_id),
             eq(comissao.estado, 'Elegivel'),
+            ne(atendimento.estado, 'Anulado'),
             sql`${comissao.criado_em}::date between ${periodo_inicio} and ${periodo_fim}`
         ));
 
@@ -256,15 +263,20 @@ const pagar = async (id, executor = db) => {
     return linha || null;
 };
 
-//marcar como pagas ao liquidar o salario impede que voltem a entrar num proximo processamento
+//marcar como pagas ao liquidar o salario impede que voltem a entrar num proximo processamento.
+//Atendimentos anulados ficam de fora para uma comissao invalida nao passar a historica.
 const marcarComissoesPagas = async (executor, funcionario_id, periodo_inicio, periodo_fim) => {
-    await executor.update(comissao)
-        .set({ estado: 'Paga' })
-        .where(and(
-            eq(comissao.funcionario_id, funcionario_id),
-            eq(comissao.estado, 'Elegivel'),
-            sql`${comissao.criado_em}::date between ${periodo_inicio} and ${periodo_fim}`
-        ));
+    await executor.execute(sql`
+        update comissao c
+           set estado = 'Paga'
+          from atendimento_servico s
+          join atendimento a on a.id = s.atendimento_id
+         where c.atendimento_servico_id = s.id
+           and a.estado <> 'Anulado'
+           and c.funcionario_id = ${funcionario_id}
+           and c.estado = 'Elegivel'
+           and c.criado_em::date between ${periodo_inicio} and ${periodo_fim}
+    `);
 };
 
 const Salario = {
