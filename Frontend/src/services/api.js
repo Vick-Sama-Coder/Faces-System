@@ -581,7 +581,11 @@ export const aplicarReducoesAssiduidade = (data) => {
     return server.post("api/salarios/assiduidade/reducoes", data);
 };
 
-//Calcula (sem aplicar) o desconto proporcional por assiduidade - usado no relatorio
-export const getRelatorioReducoesAssiduidade = (params) => {
-    return server.get("api/salarios/assiduidade/reducoes", { params });
+//Calcula (sem aplicar) o desconto proporcional por assiduidade - usado no relatorio.
+//O endpoint trabalha por mes (AAAA-MM); aceita de/ate e deriva o mes inicial.
+export const getRelatorioReducoesAssiduidade = (params = {}) => {
+    const periodo = params.periodo || (params.de ? String(params.de).slice(0, 7) : undefined);
+    return server.get("api/salarios/assiduidade/reducoes", {
+        params: periodo ? { periodo } : {}
+    });
 };

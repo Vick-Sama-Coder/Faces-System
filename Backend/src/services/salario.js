@@ -20,7 +20,55 @@ function periodoMensal(periodo) {
     const ultimoDia = new Date(Number(match[1]), mes, 0).getDate();
     return {
         inicio: `${match[1]}-${match[2]}-01`,
-        fim: `${match[1]}-${match[2]}-${String(ultimoDia).padStart(2, "0")}`
+        fim: `${match[1]}-${match[2]}-${String(ultimoDia).padStart(2, "0")}`,
+        diasNoMes: ultimoDia
+    };
+}
+
+//O salao trabalha no fuso de Mocambique. Usar a data local evita que o corte
+//do mes mude por causa do fuso do servidor (por exemplo, perto da meia-noite).
+const FUSO_HORARIO = 'Africa/Maputo';
+
+function dataHoje() {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: FUSO_HORARIO,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(new Date());
+}
+
+function adicionarDias(dataIso, quantidade) {
+    const [ano, mes, dia] = dataIso.split('-').map(Number);
+    const data = new Date(Date.UTC(ano, mes - 1, dia + quantidade));
+    return data.toISOString().slice(0, 10);
+}
+
+function diferencaEmDias(de, ate) {
+    const [anoDe, mesDe, diaDe] = de.split('-').map(Number);
+    const [anoAte, mesAte, diaAte] = ate.split('-').map(Number);
+    return Math.round(
+        (Date.UTC(anoAte, mesAte - 1, diaAte) - Date.UTC(anoDe, mesDe - 1, diaDe)) / 86400000
+    );
+}
+
+//Dias que ja podem entrar no calculo: os dias anteriores contam sempre; o dia
+//de hoje so conta depois de estar fechado (saida registada ou falta marcada).
+//Para meses passados isto corresponde ao mes inteiro; para meses futuros, zero.
+export function diasConsideradosNoPeriodo(periodo, hoje = dataHoje()) {
+    const { inicio, fim, diasNoMes } = periodoMensal(periodo);
+    const ontem = adicionarDias(hoje, -1);
+    const limite = ontem < inicio ? null : (ontem > fim ? fim : ontem);
+    const diasAteOntem = limite ? diferencaEmDias(inicio, limite) + 1 : 0;
+
+    return {
+        inicio,
+        fim,
+        diasNoMes,
+        hoje,
+        ontem,
+        diasAteOntem,
+        hojeNoPeriodo: hoje >= inicio && hoje <= fim
     };
 }
 
@@ -38,9 +86,11 @@ const processar = async (periodo, registado_por) => {
             const comissoes = await Salario.somaComissoes(tx, funcionario.id, inicio, fim);
             const base = funcionario.salario;
             const reducao = reducoesPorFuncionario.get(funcionario.id);
-            const totalHorasExtras = reducao?.horasExtrasMin || 0;
+            const totalHorasExtras = Math.round(reducao?.horasExtrasMin || 0);
             const valorHorasExtras = reducao?.valorHorasExtras || 0;
-            const totalAPagar = base + comissoes + valorHorasExtras;
+            const totalHorasEmFalta = Math.round(reducao?.horasEmFaltaMin || 0);
+            const valorDeducaoAssiduidade = reducao?.valor || 0;
+            const totalAPagar = base + comissoes + valorHorasExtras - valorDeducaoAssiduidade;
 
             const id = await Salario.inserirProcessamento(tx, {
                 funcionario_id: funcionario.id,
@@ -50,7 +100,9 @@ const processar = async (periodo, registado_por) => {
                 total_comissoes: comissoes,
                 total_horas_extras: totalHorasExtras,
                 valor_horas_extras: valorHorasExtras,
-                total_deducoes: 0,
+                total_horas_em_falta: totalHorasEmFalta,
+                valor_deducao_assiduidade: valorDeducaoAssiduidade,
+                total_deducoes: valorDeducaoAssiduidade,
                 total_a_pagar: totalAPagar
             });
 
@@ -69,6 +121,9 @@ const processar = async (periodo, registado_por) => {
                         total_comissoes: comissoes,
                         total_horas_extras: totalHorasExtras,
                         valor_horas_extras: valorHorasExtras,
+                        total_horas_em_falta: totalHorasEmFalta,
+                        valor_deducao_assiduidade: valorDeducaoAssiduidade,
+                        total_deducoes: valorDeducaoAssiduidade,
                         total_a_pagar: totalAPagar
                     }
                 }, tx);
@@ -176,42 +231,75 @@ const pagar = async (processamento_id, registado_por) => {
 };
 
 
-//O salario base cobre 10 horas por cada dia do mes. As horas em falta sao
-//descontadas proporcionalmente ao total de horas previstas no periodo. As
-//ausencias parciais do dia sao subtraidas as horas entre entrada e saida.
+//O salario base cobre 10 horas por cada dia do mes. As horas em falta e extras
+//sao acumuladas ate ao corte (dias anteriores + hoje, se fechado) e valorizadas
+//ao valor da hora do mes completo. As ausencias parciais do dia sao subtraidas
+//as horas entre entrada e saida.
 export const MINUTOS_PREVISTAS_DIA = 10 * 60;
 export const TIPO_DEDUCAO_ASSIDUIDADE = 'reducao_assiduidade';
-// As horas acima da meta mensal sao pagas ao valor da hora normal. Se a regra
-// da empresa mudar (por exemplo, 1.5x), basta alterar este fator.
+// As horas acima da meta sao pagas ao valor da hora normal. Se a regra da
+// empresa mudar (por exemplo, 1.5x), basta alterar este fator.
 export const FATOR_HORAS_EXTRAS = 1;
 
-//Calcula, para cada funcionario ativo, a efetividade a partir do registo diario de
-//assiduidade e o desconto proporcional pelas horas mensais em falta, sem gravar nada.
-//Devolve todos os funcionarios (mesmo com reducao 0) para o relatorio poder mostrar
-//a efetividade; quem aplica decide o que fazer com valor 0.
+//Calcula, para cada funcionario ativo, a efetividade e o saldo de horas ate ao
+//corte, sem gravar nada. Devolve todos os funcionarios (mesmo com saldo 0)
+//para o relatorio poder mostrar a efetividade; quem aplica decide o que fazer
+//com valor 0.
 export const computarReducoesAssiduidade = async (periodo, executor = db) => {
-    const { inicio, fim } = periodoMensal(periodo);
-    const diasNoMes = Number(fim.slice(-2));
-    const previstasMin = diasNoMes * MINUTOS_PREVISTAS_DIA;
+    const {
+        inicio,
+        fim,
+        diasNoMes,
+        hoje,
+        diasAteOntem,
+        hojeNoPeriodo
+    } = diasConsideradosNoPeriodo(periodo);
+    const previstasMesMin = diasNoMes * MINUTOS_PREVISTAS_DIA;
+    // Hoje so entra na soma das horas trabalhadas depois de fechado; por isso
+    // a consulta vai ate hoje (para saber se fechou) mas o total e separado.
+    const limiteConsulta = hoje < fim ? hoje : fim;
     const resultado = await executor.execute(sql`
-        select
-            f.id as funcionario_id,
-            f.nome as funcionario_nome,
-            f.salario as salario_base,
-            coalesce(sum(
+        with registos as (
+            select
+                a.id,
+                a.funcionario_id,
+                a.data,
+                (
+                    a.tipo_ocorrencia in (
+                        'falta_justificada',
+                        'falta_injustificada',
+                        'ausencia'
+                    )
+                    or (
+                        (
+                            a.tipo_ocorrencia is null
+                            or a.tipo_ocorrencia not in (
+                                'falta_justificada',
+                                'falta_injustificada',
+                                'ausencia',
+                                'sem_registo'
+                            )
+                        )
+                        and a.hora_entrada_real is not null
+                        and a.hora_saida_real is not null
+                        and a.hora_saida_real > a.hora_entrada_real
+                    )
+                ) as fechado,
                 case
                     when (
-                        a.tipo_ocorrencia is null
-                        or a.tipo_ocorrencia not in (
-                            'falta_justificada',
-                            'falta_injustificada',
-                            'ausencia',
-                            'sem_registo'
+                        (
+                            a.tipo_ocorrencia is null
+                            or a.tipo_ocorrencia not in (
+                                'falta_justificada',
+                                'falta_injustificada',
+                                'ausencia',
+                                'sem_registo'
+                            )
                         )
+                        and a.hora_entrada_real is not null
+                        and a.hora_saida_real is not null
+                        and a.hora_saida_real > a.hora_entrada_real
                     )
-                    and a.hora_entrada_real is not null
-                    and a.hora_saida_real is not null
-                    and a.hora_saida_real > a.hora_entrada_real
                     then greatest(0, (
                         extract(epoch from a.hora_saida_real)
                         - extract(epoch from a.hora_entrada_real)
@@ -225,9 +313,24 @@ export const computarReducoesAssiduidade = async (periodo, executor = db) => {
                         ), 0)
                     ))::int
                     else 0
-                end
-            ), 0)::int as trabalhadas_segundos,
-            count(a.id)::int as dias_com_registo,
+                end as trabalhadas_segundos
+              from assiduidade a
+             where a.data >= ${inicio}
+               and a.data <= ${limiteConsulta}
+        )
+        select
+            f.id as funcionario_id,
+            f.nome as funcionario_nome,
+            f.salario as salario_base,
+            coalesce(sum(
+                case when r.data < ${hoje} then r.trabalhadas_segundos else 0 end
+            ), 0)::int as trabalhadas_ate_ontem_segundos,
+            coalesce(sum(
+                case when r.data = ${hoje} then r.trabalhadas_segundos else 0 end
+            ), 0)::int as trabalhadas_hoje_segundos,
+            count(r.id) filter (where r.data < ${hoje})::int as dias_com_registo_ate_ontem,
+            count(r.id) filter (where r.data = ${hoje})::int as registos_hoje,
+            coalesce(bool_or(r.data = ${hoje} and r.fechado), false) as hoje_fechado,
             exists (
                 select 1
                   from processamento_salarial p
@@ -235,44 +338,59 @@ export const computarReducoesAssiduidade = async (periodo, executor = db) => {
                    and to_char(p.periodo_inicio, 'YYYY-MM') = ${periodo}
             ) as tem_processamento
         from funcionario f
-        left join assiduidade a
-            on a.funcionario_id = f.id
-           and a.data >= ${inicio}
-           and a.data <= ${fim}
+        left join registos r on r.funcionario_id = f.id
         where f.estado = 'Ativo'
         group by f.id, f.nome, f.salario
         order by f.nome
     `);
 
     return resultado.rows.map((linha) => {
-        const trabalhadasMin = Number(linha.trabalhadas_segundos) / 60;
+        const incluiHoje = hojeNoPeriodo && Boolean(linha.hoje_fechado);
+        const diasConsiderados = diasAteOntem + (incluiHoje ? 1 : 0);
+        const trabalhadasMin = (
+            Number(linha.trabalhadas_ate_ontem_segundos)
+            + (incluiHoje ? Number(linha.trabalhadas_hoje_segundos) : 0)
+        ) / 60;
+        const diasComRegisto = (
+            Number(linha.dias_com_registo_ate_ontem)
+            + (incluiHoje ? Number(linha.registos_hoje) : 0)
+        );
+        const previstasMin = diasConsiderados * MINUTOS_PREVISTAS_DIA;
         const horasEmFaltaMin = Math.max(0, previstasMin - trabalhadasMin);
         const horasExtrasMin = Math.max(0, trabalhadasMin - previstasMin);
         const salarioBase = Number(linha.salario_base);
-        const efetividade = (trabalhadasMin / previstasMin) * 100;
-        const valor = Math.round(salarioBase * horasEmFaltaMin / previstasMin);
+        const efetividade = previstasMin > 0 ? (trabalhadasMin / previstasMin) * 100 : 0;
+        // O valor da hora e sempre o do mes completo (salario mensal / horas
+        // mensais), para que uma falta de 1h desconte exatamente 1h de salario.
+        const valor = Math.round(salarioBase * horasEmFaltaMin / previstasMesMin);
         const valorHorasExtras = Math.round(
-            (salarioBase * horasExtrasMin / previstasMin) * FATOR_HORAS_EXTRAS
+            (salarioBase * horasExtrasMin / previstasMesMin) * FATOR_HORAS_EXTRAS
         );
         const reducaoPercentual = salarioBase > 0 ? (valor / salarioBase) * 100 : 0;
-        const semRegistos = Number(linha.dias_com_registo) === 0;
+        const semRegistos = diasComRegisto === 0;
         return {
             funcionario_id: Number(linha.funcionario_id),
             funcionario_nome: linha.funcionario_nome,
             salario_base: salarioBase,
             trabalhadas: trabalhadasMin,
             previstas: previstasMin,
+            previstasMes: previstasMesMin,
+            diasConsiderados,
+            dataReferencia: hoje,
+            incluiHoje,
             horasEmFalta: horasEmFaltaMin / 60,
+            horasEmFaltaMin,
             horasExtras: horasExtrasMin / 60,
             horasExtrasMin,
+            valor,
+            valorDeducaoAssiduidade: valor,
             valorHorasExtras,
             efetividade,
             reducaoPercentual,
-            valor,
             semRegistos,
             temProcessamento: Boolean(linha.tem_processamento),
             tipo: TIPO_DEDUCAO_ASSIDUIDADE,
-            descricao: `Desconto proporcional por assiduidade (${(horasEmFaltaMin / 60).toFixed(1)} horas em falta)`
+            descricao: `Desconto proporcional por assiduidade (${(horasEmFaltaMin / 60).toFixed(1)} horas em falta até ${hoje})`
         };
     });
 };
@@ -292,33 +410,39 @@ async function aplicarReducoesNosProcessamentos(tx, periodo, registado_por, proc
         const reducao = reducoesPorFuncionario.get(processamento.funcionario_id);
         if (!reducao) continue;
 
-        await Salario.atualizarHorasExtras(
-            tx,
-            processamento.id,
-            reducao.horasExtrasMin || 0,
-            reducao.valorHorasExtras || 0
-        );
+        const totalHorasEmFalta = Math.round(reducao.horasEmFaltaMin || 0);
+        const valorDeducaoAssiduidade = reducao.valor || 0;
+        const totalHorasExtras = Math.round(reducao.horasExtrasMin || 0);
+        const valorHorasExtras = reducao.valorHorasExtras || 0;
+
+        await Salario.atualizarAssiduidade(tx, processamento.id, {
+            total_horas_em_falta: totalHorasEmFalta,
+            valor_deducao_assiduidade: valorDeducaoAssiduidade,
+            total_horas_extras: totalHorasExtras,
+            valor_horas_extras: valorHorasExtras
+        });
         await Salario.removerDeducoesPorTipo(tx, processamento.id, TIPO_DEDUCAO_ASSIDUIDADE);
 
-        if (reducao.valor > 0) {
+        if (valorDeducaoAssiduidade > 0) {
             await Salario.inserirDeducao(tx, {
                 processamento_id: processamento.id,
                 tipo: TIPO_DEDUCAO_ASSIDUIDADE,
                 descricao: reducao.descricao,
-                valor: reducao.valor,
+                valor: valorDeducaoAssiduidade,
                 motivo: `Assiduidade: ${reducao.horasEmFalta.toFixed(1)} horas em falta (${reducao.reducaoPercentual.toFixed(1)}% do salario base)`,
                 aprovado_por: registado_por
             });
         }
 
-        if (reducao.valor > 0 || reducao.valorHorasExtras > 0) {
+        if (totalHorasEmFalta > 0 || totalHorasExtras > 0) {
             aplicadas.push({
                 funcionario_id: reducao.funcionario_id,
                 efetividade: reducao.efetividade,
                 reducaoPercentual: reducao.reducaoPercentual,
-                valor: reducao.valor,
+                horasEmFalta: reducao.horasEmFalta,
+                valor: valorDeducaoAssiduidade,
                 horasExtras: reducao.horasExtras,
-                valorHorasExtras: reducao.valorHorasExtras
+                valorHorasExtras
             });
         }
 
@@ -350,7 +474,7 @@ export const aplicarReducoesAssiduidade = async (periodo, registado_por, executo
         const processamentos = await Salario.findProcessamentos({ periodo }, tx);
         const comProcessamento = new Set(processamentos.map((p) => p.funcionario_id));
         const semProcessamento = reducoes.filter(
-            (r) => (r.valor > 0 || r.valorHorasExtras > 0) && !comProcessamento.has(r.funcionario_id)
+            (r) => (r.horasEmFaltaMin > 0 || r.horasExtrasMin > 0) && !comProcessamento.has(r.funcionario_id)
         ).length;
         const resultado = await aplicarReducoesNosProcessamentos(
             tx,

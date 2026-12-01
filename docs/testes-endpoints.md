@@ -1170,13 +1170,16 @@ curl -s -b "$JAR" -X POST "$BASE/salarios/processar" \
   -H 'Content-Type: application/json' -d '{"periodo":"2026-10"}'
 # 201 [{id, funcionario_id, funcionario_nome, periodo_inicio:"2026-10-01",
 #       periodo_fim:"2026-10-31", salario_base, total_comissoes,
-#       total_horas_extras, valor_horas_extras, total_deducoes, total_a_pagar,
+#       total_horas_extras, valor_horas_extras, total_horas_em_falta,
+#       valor_deducao_assiduidade, total_deducoes, total_a_pagar,
 #       estado:"Preparado", deducoes:[...]}]
 ```
 
-As reduções por assiduidade são aplicadas automaticamente aos processamentos preparados
-do período. Repetir o mesmo período não duplica a folha nem as deduções; atualiza as
-reduções existentes com base nas marcações de assiduidade mais recentes. Criar ou corrigir
+As faltas e horas extras são aplicadas automaticamente aos processamentos preparados do
+período. O cálculo usa o acumulado até ao corte: dias anteriores contam sempre e o dia de
+hoje só entra depois de fechado (saída ou falta); meses passados usam o mês inteiro.
+Repetir o mesmo período não duplica a folha nem as deduções; atualiza as reduções
+existentes com base nas marcações de assiduidade mais recentes. Criar ou corrigir
 assiduidade também recalcula automaticamente a redução dos processamentos `Preparado` do
 mês, na mesma transação da alteração; folhas aprovadas ou pagas permanecem inalteradas.
 Ao editar deduções manuais, a redução automática por assiduidade é preservada.

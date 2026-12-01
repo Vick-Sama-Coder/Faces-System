@@ -537,7 +537,8 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
                 select ${salarioDe}::date as de, ${salarioAte}::date as ate
             )
             select ps.funcionario_id,
-                   coalesce(sum(ds.valor), 0)::int as deducoes
+                   coalesce(sum(ds.valor), 0)::int as deducoes,
+                   coalesce(sum(ds.valor) filter (where ds.tipo = 'reducao_assiduidade'), 0)::int as deducao_assiduidade_registada
               from processamento_salarial ps
              cross join limites l
               left join deducao_salarial ds on ds.processamento_id = ps.id
@@ -552,6 +553,7 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
             select ps.id, ps.funcionario_id, f.nome as funcionario_nome,
                    ps.periodo_inicio, ps.periodo_fim, ps.salario_base, ps.total_comissoes,
                    ps.total_horas_extras, ps.valor_horas_extras,
+                   ps.total_horas_em_falta, ps.valor_deducao_assiduidade,
                    ps.total_deducoes, ps.total_a_pagar, ps.estado, ps.data_pagamento
               from processamento_salarial ps
               join funcionario f on f.id = ps.funcionario_id
@@ -585,11 +587,20 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
 
         const salarioFixo = Number(fixoLinha.salario_fixo) || 0;
         const totalComissoes = Number(comissaoLinha.comissoes) || 0;
-        const totalDeducoes = Number(deducaoLinha.deducoes) || 0;
         const totalHorasExtrasMin = listaProcessamentos
             .reduce((soma, processamento) => soma + (Number(processamento.total_horas_extras) || 0), 0);
         const valorHorasExtras = listaProcessamentos
             .reduce((soma, processamento) => soma + (Number(processamento.valor_horas_extras) || 0), 0);
+        const totalHorasEmFaltaMin = listaProcessamentos
+            .reduce((soma, processamento) => soma + (Number(processamento.total_horas_em_falta) || 0), 0);
+        const valorDeducaoAssiduidade = listaProcessamentos
+            .reduce((soma, processamento) => soma + (Number(processamento.valor_deducao_assiduidade) || 0), 0);
+        // A deducao de assiduidade tambem e guardada como deducao_salarial. Se o
+        // processamento a tiver no campo mas nao na lista (dados antigos), entra
+        // na mesma no total para o relatorio nao esconder o desconto.
+        const deducaoAssiduidadeRegistada = Number(deducaoLinha.deducao_assiduidade_registada) || 0;
+        const totalDeducoes = (Number(deducaoLinha.deducoes) || 0)
+            + Math.max(0, valorDeducaoAssiduidade - deducaoAssiduidadeRegistada);
         const totalPago = listaProcessamentos
             .filter((processamento) => processamento.estado === "Pago")
             .reduce((soma, processamento) => soma + (Number(processamento.total_a_pagar) || 0), 0);
@@ -611,6 +622,8 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
             comissoes_quantidade: Number(comissaoLinha.comissoes_quantidade) || 0,
             horas_extras_min: totalHorasExtrasMin,
             valor_horas_extras: valorHorasExtras,
+            horas_em_falta_min: totalHorasEmFaltaMin,
+            valor_deducao_assiduidade: valorDeducaoAssiduidade,
             deducoes: totalDeducoes,
             total_a_pagar: totalAPagar,
             total_pago: totalPago,
@@ -644,6 +657,8 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
             comissoes_quantidade: 0,
             horas_extras_min: 0,
             valor_horas_extras: 0,
+            horas_em_falta_min: 0,
+            valor_deducao_assiduidade: 0,
             deducoes: 0,
             total_a_pagar: 0,
             total_pago: totalPago,
@@ -689,6 +704,8 @@ const salariosFinanceiro = async ({ de, ate } = {}) => {
             comissoes_pagas: somar("comissoes_pagas"),
             horas_extras_min: somar("horas_extras_min"),
             valor_horas_extras: somar("valor_horas_extras"),
+            horas_em_falta_min: somar("horas_em_falta_min"),
+            valor_deducao_assiduidade: somar("valor_deducao_assiduidade"),
             deducoes: somar("deducoes"),
             total_a_pagar: somar("total_a_pagar"),
             total_processado: totalProcessado,
@@ -840,6 +857,8 @@ const financeiro = async ({ de, ate } = {}) => {
             comissoes_pendentes: salarios.resumo.comissoes_pendentes,
             horas_extras_min: salarios.resumo.horas_extras_min,
             valor_horas_extras: salarios.resumo.valor_horas_extras,
+            horas_em_falta_min: salarios.resumo.horas_em_falta_min,
+            valor_deducao_assiduidade: salarios.resumo.valor_deducao_assiduidade,
             saldo_pendente_equipa: salarios.resumo.saldo_pendente
         },
         comparacao,

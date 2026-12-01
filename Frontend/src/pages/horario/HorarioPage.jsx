@@ -24,9 +24,13 @@ import "../admin/admin.css"
 import "./horario.css"
 
 const HORAS_PREVISTAS_DIA = 10 * 60
+// Deve acompanhar FATOR_HORAS_EXTRAS em Backend/src/services/salario.js.
+const FATOR_HORAS_EXTRAS = 1
 const HORARIO_BASE = { entrada: "09:00", saida: "19:00" }
 const DIAS_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
 const TIPOS_FALTA = new Set(["falta_justificada", "falta_injustificada", "ausencia"])
+// O backend tambem nao conta horas de um dia marcado como sem registo.
+const TIPOS_SEM_HORAS = new Set([...TIPOS_FALTA, "sem_registo"])
 const MINUTOS_INICIO_ATRASO = 9 * 60
 
 function pad2(valor) {
@@ -51,8 +55,46 @@ function limitesDoMes(periodo) {
     const totalDias = new Date(ano, mes, 0).getDate()
     return {
         de: `${periodo}-01`,
-        ate: `${periodo}-${pad2(totalDias)}`
+        ate: `${periodo}-${pad2(totalDias)}`,
+        diasNoMes: totalDias
     }
+}
+
+function adicionarDiasData(dataIso, quantidade) {
+    const [ano, mes, dia] = dataIso.split("-").map(Number)
+    return new Date(Date.UTC(ano, mes - 1, dia + quantidade)).toISOString().slice(0, 10)
+}
+
+function diferencaEmDias(de, ate) {
+    const [anoDe, mesDe, diaDe] = de.split("-").map(Number)
+    const [anoAte, mesAte, diaAte] = ate.split("-").map(Number)
+    return Math.round(
+        (Date.UTC(anoAte, mesAte - 1, diaAte) - Date.UTC(anoDe, mesDe - 1, diaDe)) / 86400000
+    )
+}
+
+// Mesmo corte do backend: dias anteriores contam sempre; o dia de hoje so
+// entra depois de fechado (saida registada ou falta marcada). Meses passados
+// contam o mes inteiro e meses futuros ainda nao tem horas previstas.
+function corteDoPeriodo(periodo) {
+    const { de, ate, diasNoMes } = limitesDoMes(periodo)
+    const hoje = dataAtual()
+    const ontem = adicionarDiasData(hoje, -1)
+    const limite = ontem < de ? null : (ontem > ate ? ate : ontem)
+
+    return {
+        de,
+        ate,
+        diasNoMes,
+        hoje,
+        ontem,
+        diasAteOntem: limite ? diferencaEmDias(de, limite) + 1 : 0,
+        hojeNoPeriodo: hoje >= de && hoje <= ate
+    }
+}
+
+function formatarMoeda(valor) {
+    return `${Number(valor || 0).toLocaleString("pt-MZ")} MT`
 }
 
 function criarDiasDoMes(periodo) {
@@ -133,17 +175,20 @@ function calcularHorasDia(registo) {
     const saida = formatarHora(registo?.hora_saida_real)
     const entradaMin = entrada ? horaParaMinutos(entrada) : null
     const saidaMin = saida ? horaParaMinutos(saida) : null
-    const falta = TIPOS_FALTA.has(registo?.tipo_ocorrencia)
+    const tipo = registo?.tipo_ocorrencia
+    const falta = TIPOS_FALTA.has(tipo)
+    const semHoras = TIPOS_SEM_HORAS.has(tipo)
     const completo = entradaMin !== null && saidaMin !== null
     const invalido = completo && saidaMin <= entradaMin
-    const ausencias = falta ? [] : ausenciasDoRegisto(registo)
+    const fechado = falta || (tipo !== "sem_registo" && completo && !invalido)
+    const ausencias = semHoras ? [] : ausenciasDoRegisto(registo)
     const ausenciasMin = minutosDeAusencias(ausencias)
 
     const minutosBase = completo && !invalido ? saidaMin - entradaMin : 0
-    const trabalhadas = !falta && completo && !invalido
+    const trabalhadas = !semHoras && completo && !invalido
         ? Math.max(0, minutosBase - ausenciasMin)
         : 0
-    const previstas = falta || (completo && !invalido) ? HORAS_PREVISTAS_DIA : 0
+    const previstas = semHoras || (completo && !invalido) ? HORAS_PREVISTAS_DIA : 0
     const deficeDia = previstas > 0
         ? Math.max(0, HORAS_PREVISTAS_DIA - trabalhadas)
         : 0
@@ -154,6 +199,8 @@ function calcularHorasDia(registo) {
         entradaMin,
         saidaMin,
         falta,
+        semHoras,
+        fechado,
         completo,
         invalido,
         ausencias,
@@ -226,10 +273,10 @@ function validarAusenciasDoDia(entrada, saida, tipoOcorrencia, ausencias) {
     return null
 }
 
-function resumirRegistos(registos, diasNoMes) {
+function resumirRegistos(registos, { periodo, salarioBase = 0 } = {}) {
+    const corte = corteDoPeriodo(periodo)
+    const salario = Number(salarioBase) || 0
     let trabalhadas = 0
-    let deficeTotal = 0
-    let previstas = 0
     let dias = 0
     let faltas = 0
     let atrasos = 0
@@ -237,13 +284,18 @@ function resumirRegistos(registos, diasNoMes) {
     let ausencias = 0
     let ausenciasDias = 0
     let ausenciasMin = 0
+    let fechouHoje = false
 
     for (const registo of registos) {
+        const data = normalizarData(registo?.data)
+        if (!data || data < corte.de || data > corte.ate) continue
+
         const entradaMin = horaParaMinutos(formatarHora(registo?.hora_entrada_real))
         const falta = TIPOS_FALTA.has(registo?.tipo_ocorrencia)
         const atraso = registo?.tipo_ocorrencia === "atraso"
             || (entradaMin !== null && entradaMin > MINUTOS_INICIO_ATRASO)
         const calculo = calcularHorasDia(registo)
+        const fechado = calculo.fechado
 
         if (falta) faltas += 1
         if (atraso) atrasos += 1
@@ -255,24 +307,39 @@ function resumirRegistos(registos, diasNoMes) {
             ausenciasMin += calculo.ausenciasMin
         }
 
-        if (calculo.previstas > 0) {
-            trabalhadas += calculo.trabalhadas
-            deficeTotal += calculo.deficeDia
-            previstas += calculo.previstas
-            if (calculo.completo && !calculo.invalido && !calculo.falta) dias += 1
-        }
+        if (data === corte.hoje && fechado) fechouHoje = true
+        const contaHoras = data < corte.hoje || (data === corte.hoje && fechado)
+        if (!contaHoras) continue
+
+        trabalhadas += calculo.trabalhadas
+        if (calculo.completo && !calculo.invalido && !calculo.semHoras) dias += 1
     }
 
-    // As horas extras seguem a mesma regra do salario: comparam o total
-    // trabalhado com a meta de 10h por todos os dias do mes, permitindo que
-    // um dia mais longo compense um dia mais curto.
-    const horasExtras = Math.max(0, trabalhadas - (Number(diasNoMes) || 0) * HORAS_PREVISTAS_DIA)
+    const diasConsiderados = corte.diasAteOntem + (corte.hojeNoPeriodo && fechouHoje ? 1 : 0)
+    const previstas = diasConsiderados * HORAS_PREVISTAS_DIA
+    // O saldo e acumulado ate ao corte: horas acima da meta compensam as horas
+    // em falta, tal como no processamento salarial.
+    const horasEmFaltaMin = Math.max(0, previstas - trabalhadas)
+    const horasExtrasMin = Math.max(0, trabalhadas - previstas)
+    const minutosMes = corte.diasNoMes * HORAS_PREVISTAS_DIA
+    const valorDeducao = minutosMes > 0
+        ? Math.round(salario * horasEmFaltaMin / minutosMes)
+        : 0
+    const valorHorasExtras = minutosMes > 0
+        ? Math.round((salario * horasExtrasMin / minutosMes) * FATOR_HORAS_EXTRAS)
+        : 0
 
     return {
         trabalhadas,
-        deficeTotal,
+        deficeTotal: horasEmFaltaMin,
         previstas,
-        horasExtras,
+        diasConsiderados,
+        dataReferencia: corte.hoje,
+        incluiHoje: corte.hojeNoPeriodo && fechouHoje,
+        horasEmFalta: horasEmFaltaMin,
+        horasExtras: horasExtrasMin,
+        valorDeducao,
+        valorHorasExtras,
         dias,
         faltas,
         atrasos,
@@ -409,15 +476,39 @@ function HorarioPage() {
         return mapa
     }, [registosMes, funcionarioId])
 
-    const linhas = useMemo(() => dias.map((dia) => {
-        const registo = registosPorData.get(dia.data) || null
-        return { ...dia, registo, ...calcularHorasDia(registo) }
-    }), [dias, registosPorData])
+    const linhas = useMemo(() => {
+        const hoje = dataAtual()
 
-    const resumo = useMemo(
-        () => resumirRegistos(Array.from(registosPorData.values()), dias.length),
-        [registosPorData, dias.length]
-    )
+        return dias.map((dia) => {
+            const registo = registosPorData.get(dia.data) || null
+            const calculo = calcularHorasDia(registo)
+
+            // Um dia anterior que não ficou fechado (sem marcação, incompleto
+            // ou inválido) conta como 10h em falta até ao corte.
+            if (dia.data < hoje && calculo.previstas === 0) {
+                return {
+                    ...dia,
+                    registo,
+                    ...calculo,
+                    semRegisto: !registo,
+                    previstas: HORAS_PREVISTAS_DIA,
+                    deficeDia: HORAS_PREVISTAS_DIA
+                }
+            }
+
+            return { ...dia, registo, ...calculo }
+        })
+    }, [dias, registosPorData])
+
+    const resumo = useMemo(() => {
+        const funcionario = funcionarios.find(
+            (item) => String(item.id) === String(funcionarioId)
+        )
+        return resumirRegistos(
+            Array.from(registosPorData.values()),
+            { periodo, salarioBase: funcionario?.salario }
+        )
+    }, [registosPorData, periodo, funcionarios, funcionarioId])
 
     const resumosEquipa = useMemo(() => {
         const porFuncionario = new Map()
@@ -436,10 +527,10 @@ function HorarioPage() {
             ...funcionario,
             resumo: resumirRegistos(
                 porFuncionario.get(String(funcionario.id)) || [],
-                dias.length
+                { periodo, salarioBase: funcionario.salario }
             )
         }))
-    }, [funcionarios, registosMes, dias.length])
+    }, [funcionarios, registosMes, periodo])
 
     const funcionarioSelecionado = funcionarios.find(
         (item) => String(item.id) === String(funcionarioId)
@@ -838,7 +929,15 @@ function HorarioPage() {
             return {
                 tipo: "aviso",
                 texto: "Falta",
-                titulo: "Falta marcada: conta como 10 horas de défice."
+                titulo: "Falta marcada: conta como 10 horas em falta."
+            }
+        }
+
+        if (linha.semRegisto || linha.registo?.tipo_ocorrencia === "sem_registo") {
+            return {
+                tipo: "aviso",
+                texto: "Sem registo",
+                titulo: "Sem marcação válida: num dia anterior conta como 10 horas em falta até ao corte."
             }
         }
 
@@ -1000,12 +1099,12 @@ function HorarioPage() {
                     <article className="horario-stat-card">
                         <span className="horario-stat-icon warning"><AlertCircle size={20} /></span>
                         <div>
-                            <span className="horario-stat-label">Défice total</span>
-                            <strong>{formatarDuracao(resumo.deficeTotal)}</strong>
+                            <span className="horario-stat-label">Horas em falta até agora</span>
+                            <strong>{formatarDuracao(resumo.horasEmFalta)}</strong>
                             <small>
-                                {resumo.ausenciasMin > 0
-                                    ? `Soma dos défices diários · inclui ${formatarDuracao(resumo.ausenciasMin)} de ausências`
-                                    : "Soma dos défices diários"}
+                                {resumo.diasConsiderados} {resumo.diasConsiderados === 1 ? "dia considerado" : "dias considerados"}
+                                {" · "}
+                                {resumo.valorDeducao > 0 ? `-${formatarMoeda(resumo.valorDeducao)}` : formatarMoeda(0)}
                             </small>
                         </div>
                     </article>
@@ -1015,16 +1114,19 @@ function HorarioPage() {
                         <div>
                             <span className="horario-stat-label">Horas previstas</span>
                             <strong>{resumo.previstas > 0 ? formatarDuracao(resumo.previstas) : "—"}</strong>
-                            <small>10h por dia completo</small>
+                            <small>10h × {resumo.diasConsiderados} {resumo.diasConsiderados === 1 ? "dia" : "dias"} até ao corte</small>
                         </div>
                     </article>
 
                     <article className="horario-stat-card">
                         <span className="horario-stat-icon accent"><TrendingUp size={20} /></span>
                         <div>
-                            <span className="horario-stat-label">Horas extras</span>
+                            <span className="horario-stat-label">Horas extras até agora</span>
                             <strong>{formatarDuracao(resumo.horasExtras)}</strong>
-                            <small>Acima da meta mensal · pagas no processamento</small>
+                            <small>
+                                {resumo.valorHorasExtras > 0 ? `+${formatarMoeda(resumo.valorHorasExtras)}` : formatarMoeda(0)}
+                                {" · pagas no processamento"}
+                            </small>
                         </div>
                     </article>
 
@@ -1046,7 +1148,10 @@ function HorarioPage() {
                         <div>
                             <span className="horario-stat-label">Efetividade</span>
                             <strong>{resumo.previstas > 0 ? `${resumo.efetividade.toFixed(1)}%` : "—"}</strong>
-                            <small>Trabalhadas / previstas</small>
+                            <small>
+                                {resumo.incluiHoje ? "Inclui hoje (dia fechado)" : "Até ontem"}
+                                {" · trabalhadas / previstas"}
+                            </small>
                         </div>
                     </article>
                 </section>
@@ -1092,7 +1197,7 @@ function HorarioPage() {
                                             <th>Saída</th>
                                             <th className="horario-ausencias-header">Ausências parciais</th>
                                             <th>Horas trabalhadas</th>
-                                            <th>Défice do dia</th>
+                                            <th>Horas em falta</th>
                                             <th>Horas previstas</th>
                                             <th>Estado</th>
                                         </tr>
@@ -1288,10 +1393,10 @@ function HorarioPage() {
                                     </tbody>
                                     <tfoot>
                                         <tr>
-                                            <td colSpan={3}>Total do mês</td>
+                                            <td colSpan={3}>Total até ao corte</td>
                                             <td>{resumo.ausenciasMin > 0 ? formatarDuracao(resumo.ausenciasMin) : "—"}</td>
                                             <td>{formatarDuracao(resumo.trabalhadas)}</td>
-                                            <td>{formatarDuracao(resumo.deficeTotal)}</td>
+                                            <td>{formatarDuracao(resumo.horasEmFalta)}</td>
                                             <td>{resumo.previstas > 0 ? formatarDuracao(resumo.previstas) : "—"}</td>
                                             <td />
                                         </tr>
@@ -1300,9 +1405,10 @@ function HorarioPage() {
                             </div>
 
                             <p className="horario-table-note">
-                                Dias sem marcação não entram nas horas previstas; uma falta marcada conta como 10 horas de défice.
-                                O défice total é a soma dos défices diários; as horas acima da meta mensal são pagas como horas extras.
-                                As ausências parciais descontam as horas trabalhadas e o salário, e não podem coincidir com uma falta de dia inteiro.
+                                Os dias anteriores contam sempre; o dia de hoje só entra depois de ter a saída registada ou uma falta marcada.
+                                As horas em falta são calculadas até ao corte (10h por dia considerado, menos o total trabalhado) e o valor a
+                                descontar usa o salário base do mês. As horas acima dessa meta são pagas como horas extras no processamento.
+                                Ausências parciais descontam as horas trabalhadas; uma falta marcada conta como 10 horas em falta.
                                 Entradas depois das 09:00 contam como atraso. A saída tem de ser posterior à entrada e não há desconto de almoço.
                             </p>
                         </>
@@ -1325,9 +1431,11 @@ function HorarioPage() {
                                         <th>Funcionário</th>
                                         <th>Dias completos</th>
                                         <th>Horas trabalhadas</th>
-                                        <th>Défice total</th>
+                                        <th>Horas em falta</th>
+                                        <th>Valor a descontar</th>
                                         <th>Horas previstas</th>
                                         <th>Horas extras</th>
+                                        <th>Valor extras</th>
                                         <th>Efetividade</th>
                                         <th>Faltas</th>
                                         <th>Ausências</th>
@@ -1366,9 +1474,19 @@ function HorarioPage() {
                                                 </td>
                                                 <td>{resumoFuncionario.dias}</td>
                                                 <td>{formatarDuracao(resumoFuncionario.trabalhadas)}</td>
-                                                <td>{formatarDuracao(resumoFuncionario.deficeTotal)}</td>
+                                                <td>{formatarDuracao(resumoFuncionario.horasEmFalta)}</td>
+                                                <td>
+                                                    {resumoFuncionario.valorDeducao > 0
+                                                        ? `-${formatarMoeda(resumoFuncionario.valorDeducao)}`
+                                                        : formatarMoeda(0)}
+                                                </td>
                                                 <td>{resumoFuncionario.previstas > 0 ? formatarDuracao(resumoFuncionario.previstas) : "—"}</td>
                                                 <td>{formatarDuracao(resumoFuncionario.horasExtras)}</td>
+                                                <td>
+                                                    {resumoFuncionario.valorHorasExtras > 0
+                                                        ? `+${formatarMoeda(resumoFuncionario.valorHorasExtras)}`
+                                                        : formatarMoeda(0)}
+                                                </td>
                                                 <td>
                                                     <strong>
                                                         {resumoFuncionario.previstas > 0

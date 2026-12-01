@@ -5,6 +5,7 @@ import {
     Wallet,
     Receipt,
     TrendingUp,
+    AlertCircle,
     CalendarDays,
     Users,
     UserRound,
@@ -348,6 +349,8 @@ function Relatorio() {
     const comissoesEquipa = Number(salarioResumo.comissoes) || 0;
     const horasExtrasEquipa = Number(salarioResumo.horas_extras_min) || 0;
     const valorHorasExtrasEquipa = Number(salarioResumo.valor_horas_extras) || 0;
+    const horasEmFaltaEquipa = Number(salarioResumo.horas_em_falta_min) || 0;
+    const valorDeducaoAssiduidadeEquipa = Number(salarioResumo.valor_deducao_assiduidade) || 0;
     const deducoesEquipa = Number(salarioResumo.deducoes) || 0;
     const totalAPagarEquipa = Number(salarioResumo.total_a_pagar) || 0;
     const totalPagoEquipa = Number(salarioResumo.total_pago) || 0;
@@ -599,13 +602,15 @@ function Relatorio() {
         ));
         adicionar();
         adicionar("SALARIOS E COMISSOES");
-        adicionar("Funcionario", "Salario fixo", "Comissoes", "Horas extras (min)", "Valor horas extras", "Deducoes", "Total a pagar", "Total pago", "Saldo pendente");
+        adicionar("Funcionario", "Salario fixo", "Comissoes", "Horas extras (min)", "Valor horas extras", "Horas em falta (min)", "Deducao assiduidade", "Deducoes totais", "Total a pagar", "Total pago", "Saldo pendente");
         salariosFiltrados.forEach((funcionario) => adicionar(
             funcionario.funcionario_nome,
             funcionario.salario_fixo,
             funcionario.comissoes,
             funcionario.horas_extras_min,
             funcionario.valor_horas_extras,
+            funcionario.horas_em_falta_min,
+            funcionario.valor_deducao_assiduidade,
             funcionario.deducoes,
             funcionario.total_a_pagar,
             funcionario.total_pago,
@@ -652,6 +657,11 @@ function Relatorio() {
                     <h1>Relatorio financeiro</h1>
                     <p>{rotuloPeriodo}</p>
                     <p>Gerado por {geradoPor || "-"} em {formatarDataHora(geradoEm)}.</p>
+                    <p>
+                        Salarios a pagar: {formatarMoeda(totalAPagarEquipa)} ·
+                        Horas extras: {formatarMoeda(valorHorasExtrasEquipa)} ({formatarDuracaoMinutos(horasExtrasEquipa)}) ·
+                        Faltas: {formatarMoeda(valorDeducaoAssiduidadeEquipa)} ({formatarDuracaoMinutos(horasEmFaltaEquipa)})
+                    </p>
                 </div>
 
                 <header className="admin-page-header">
@@ -1601,7 +1611,7 @@ function Relatorio() {
                                     <header className="relatorio-card-header">
                                         <div>
                                             <h2>Salarios e comissoes da equipa</h2>
-                                            <p>Quanto o salao tem a pagar, separando salario fixo, comissoes e deducoes</p>
+                                            <p>Quanto o salao tem a pagar, separando salario fixo, comissoes, horas extras e deducoes</p>
                                         </div>
                                         <button
                                             type="button"
@@ -1618,12 +1628,13 @@ function Relatorio() {
                                         <div>
                                             <span>Total a pagar a equipa</span>
                                             <strong>{formatarMoeda(totalAPagarEquipa)}</strong>
-                                            <small>Salario fixo + comissoes + horas extras - deducoes</small>
+                                            <small>Salario fixo + comissoes + horas extras - deducoes (inclui assiduidade)</small>
                                         </div>
                                         <div className="relatorio-payroll-highlight-meta">
                                             <span><Banknote size={14} /> Fixo {formatarMoeda(salarioFixo)}</span>
                                             <span><Percent size={14} /> Comissoes {formatarMoeda(comissoesEquipa)}</span>
                                             <span><TrendingUp size={14} /> Extras {formatarMoeda(valorHorasExtrasEquipa)}</span>
+                                            <span><AlertCircle size={14} /> Faltas {formatarMoeda(valorDeducaoAssiduidadeEquipa)}</span>
                                             <span><CheckCircle2 size={14} /> Pago {formatarMoeda(totalPagoEquipa)}</span>
                                         </div>
                                     </div>
@@ -1635,7 +1646,8 @@ function Relatorio() {
                                                     { label: "Salario fixo", valor: salarioFixo, nota: `${salarioResumo.dias_referencia || 0} dia(s) em ${salarioResumo.meses_referencia || 1} mes(es)` },
                                                     { label: "Comissoes acumuladas", valor: comissoesEquipa, nota: `${formatarMoeda(salarioResumo.comissoes_pendentes)} pendentes` },
                                                     { label: "Horas extras", valor: valorHorasExtrasEquipa, nota: `${formatarDuracaoMinutos(horasExtrasEquipa)} acima da meta` },
-                                                    { label: "Deducoes", valor: deducoesEquipa, nota: "adiantamentos e ajustes" },
+                                                    { label: "Horas em falta", valor: valorDeducaoAssiduidadeEquipa, nota: `${formatarDuracaoMinutos(horasEmFaltaEquipa)} nao trabalhadas` },
+                                                    { label: "Deducoes totais", valor: deducoesEquipa, nota: "assiduidade, adiantamentos e ajustes" },
                                                     { label: "Total a pagar", valor: totalAPagarEquipa, nota: "valor liquido devido" },
                                                     { label: "Total pago", valor: totalPagoEquipa, nota: "processamentos liquidados" },
                                                     { label: "Saldo pendente", valor: saldoPendenteEquipa, nota: "ainda por pagar" }
@@ -1655,6 +1667,12 @@ function Relatorio() {
                                                 {salarioResumo.meses_referencia || 1} mes(es) de referencia.
                                             </p>
 
+                                            <p className="relatorio-note">
+                                                As horas em falta, as horas extras e os respetivos valores sao lidos dos
+                                                processamentos. Se o mes ainda nao estiver processado, use a aba de assiduidade
+                                                para gerar ou recalcular a folha.
+                                            </p>
+
                                             {salariosFiltrados.length === 0 ? (
                                                 <Vazio
                                                     titulo="Sem funcionarios para mostrar"
@@ -1669,6 +1687,7 @@ function Relatorio() {
                                                                 <th>Salario fixo</th>
                                                                 <th>Comissoes</th>
                                                                 <th>Horas extras</th>
+                                                                <th>Horas em falta</th>
                                                                 <th>Deducoes</th>
                                                                 <th>Total a pagar</th>
                                                                 <th>Pago</th>
@@ -1710,6 +1729,12 @@ function Relatorio() {
                                                                         <div className="relatorio-payroll-extra">
                                                                             <strong>{formatarMoeda(funcionario.valor_horas_extras)}</strong>
                                                                             <small>{formatarDuracaoMinutos(funcionario.horas_extras_min)}</small>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td>
+                                                                        <div className="relatorio-payroll-extra">
+                                                                            <strong>{formatarMoeda(funcionario.valor_deducao_assiduidade)}</strong>
+                                                                            <small>{formatarDuracaoMinutos(funcionario.horas_em_falta_min)}</small>
                                                                         </div>
                                                                     </td>
                                                                     <td>{formatarMoeda(funcionario.deducoes)}</td>
@@ -1761,13 +1786,14 @@ function Relatorio() {
                                                         </p>
                                                     ) : (
                                                         <div className="relatorio-table-scroll">
-                                                            <table className="admin-table relatorio-table relatorio-table-compact">
+                                                            <table className="admin-table relatorio-table relatorio-table-compact relatorio-payroll-table">
                                                                 <thead>
                                                                     <tr>
                                                                         <th>Periodo</th>
                                                                         <th>Salario base</th>
                                                                         <th>Comissoes</th>
                                                                         <th>Horas extras</th>
+                                                                        <th>Horas em falta</th>
                                                                         <th>Deducoes</th>
                                                                         <th>Total</th>
                                                                         <th>Estado</th>
@@ -1786,6 +1812,12 @@ function Relatorio() {
                                                                                 <div className="relatorio-payroll-extra">
                                                                                     <strong>{formatarMoeda(processamento.valor_horas_extras)}</strong>
                                                                                     <small>{formatarDuracaoMinutos(processamento.total_horas_extras)}</small>
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>
+                                                                                <div className="relatorio-payroll-extra">
+                                                                                    <strong>{formatarMoeda(processamento.valor_deducao_assiduidade)}</strong>
+                                                                                    <small>{formatarDuracaoMinutos(processamento.total_horas_em_falta)}</small>
                                                                                 </div>
                                                                             </td>
                                                                             <td>{formatarMoeda(processamento.total_deducoes)}</td>
@@ -2121,8 +2153,12 @@ function Relatorio() {
                                 <article className="relatorio-card">
                                     <header className="relatorio-card-header">
                                         <div>
-                                            <h2>Reducao por assiduidade</h2>
-                                            <p>Meta salarial de 10 horas por cada dia do mês. As horas em falta são descontadas proporcionalmente ao salário base; horas extra noutros dias compensam o total mensal.</p>
+                                            <h2>Assiduidade: faltas e horas extras</h2>
+                                            <p>
+                                                Meta de 10 horas por cada dia considerado até ao corte (dias anteriores contam sempre;
+                                                hoje só depois de fechado). O saldo negativo é descontado e o positivo é pago como horas
+                                                extras, proporcionalmente ao salário base do mês.
+                                            </p>
                                         </div>
                                         <Percent size={17} className="relatorio-card-mark" />
                                     </header>
@@ -2145,7 +2181,7 @@ function Relatorio() {
                                                     const criados = resposta?.data?.criados?.length ?? resposta?.data?.length ?? 0;
                                                     setRecarregar((valor) => valor + 1);
                                                     setMensagem(
-                                                        `Processamentos gerados (${criados} novo(s)); reducoes por assiduidade aplicadas automaticamente `
+                                                        `Processamentos gerados (${criados} novo(s)); faltas e horas extras aplicadas automaticamente `
                                                         + `aos processamentos preparados do periodo.`
                                                     );
                                                 } catch (err) {
@@ -2164,10 +2200,10 @@ function Relatorio() {
                                             className="admin-btn primary"
                                             onClick={async () => {
                                                 if (!periodo.de) {
-                                                    setMensagem("Selecione um periodo antes de recalcular as reducoes.");
+                                                    setMensagem("Selecione um periodo antes de recalcular as faltas e horas extras.");
                                                     return;
                                                 }
-                                                if (!confirm("Recalcular e atualizar as reducoes de assiduidade do periodo selecionado?")) return;
+                                                if (!confirm("Recalcular faltas, descontos e horas extras do periodo selecionado?")) return;
                                                 const periodoRef = String(periodo.de).slice(0, 7);
                                                 try {
                                                     setCalculando(true);
@@ -2178,8 +2214,8 @@ function Relatorio() {
                                                     setRecarregar((valor) => valor + 1);
                                                     setMensagem(
                                                         semProcessamento > 0
-                                                            ? `Reducoes aplicadas (${aplicadas} processamento(s)). ${semProcessamento} funcionario(s) ainda sem processamento no periodo - use "Gerar processamentos" e repita.`
-                                                            : `Reducoes aplicadas com sucesso (${aplicadas} processamento(s) atualizado(s)).`
+                                                            ? `Faltas e horas extras aplicadas (${aplicadas} processamento(s)). ${semProcessamento} funcionario(s) ainda sem processamento no periodo - use "Gerar processamentos" e repita.`
+                                                            : `Faltas e horas extras aplicadas com sucesso (${aplicadas} processamento(s) atualizado(s)).`
                                                     );
                                                 } catch (err) {
                                                     setMensagem(getApiError(err));
@@ -2190,7 +2226,7 @@ function Relatorio() {
                                             disabled={calculando || processando}
                                         >
                                             {calculando ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />}
-                                            {calculando ? "A calcular..." : "Recalcular reducoes"}
+                                            {calculando ? "A calcular..." : "Recalcular faltas e extras"}
                                         </button>
                                     </div>
 
@@ -2201,40 +2237,54 @@ function Relatorio() {
                                     {reducoesFiltradas.length === 0 ? (
                                         <div className="relatorio-empty relatorio-empty-neutral">
                                             <Clock3 size={24} />
-                                            <p>Selecione um periodo e gere a folha para aplicar as reducoes automaticamente. Pode recalcular apos corrigir a assiduidade.</p>
+                                            <p>Selecione um periodo e gere a folha para calcular faltas e horas extras. Pode recalcular apos corrigir a assiduidade.</p>
                                         </div>
                                     ) : (
-                                        <div className="relatorio-table-scroll">
-                                            <table className="admin-table relatorio-table">
-                                                <thead>
-                                                    <tr>
-                                                        <th>Funcionario</th>
-                                                        <th>Efetividade mensal</th>
-                                                        <th>Horas em falta</th>
-                                                        <th>Desconto (%)</th>
-                                                        <th>Reducao (MT)</th>
-                                                        <th>Salario base</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {reducoesFiltradas.map((reducao) => (
-                                                        <tr key={reducao.funcionario_id}>
-                                                            <td>{reducao.funcionario_nome}</td>
-                                                            <td>{`${Number(reducao.efetividade).toFixed(1)}%`}</td>
-                                                            <td>{`${Number(reducao.horasEmFalta).toFixed(1)} h`}</td>
-                                                            <td>{`${Number(reducao.reducaoPercentual).toFixed(1)}%`}</td>
-                                                            <td>{Number(reducao.valor) > 0 ? `-${formatarMoeda(reducao.valor)}` : formatarMoeda(0)}</td>
-                                                            <td>
-                                                                {formatarMoeda(reducao.salario_base)}
-                                                                {!reducao.temProcessamento && (
-                                                                    <small className="relatorio-reducao-nota"> sem processamento no periodo</small>
-                                                                )}
-                                                            </td>
+                                        <>
+                                            <p className="relatorio-note">
+                                                Corte de cálculo: {formatarDataCurta(reducoesFiltradas[0]?.dataReferencia)}.
+                                                Dias anteriores contam sempre; hoje só entra depois de fechado.
+                                            </p>
+                                            <div className="relatorio-table-scroll">
+                                                <table className="admin-table relatorio-table relatorio-reducao-table">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Funcionario</th>
+                                                            <th>Dias considerados</th>
+                                                            <th>Efetividade</th>
+                                                            <th>Horas em falta</th>
+                                                            <th>Valor a descontar</th>
+                                                            <th>Horas extras</th>
+                                                            <th>Valor extras</th>
+                                                            <th>Salario base</th>
                                                         </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
+                                                    </thead>
+                                                    <tbody>
+                                                        {reducoesFiltradas.map((reducao) => (
+                                                            <tr key={reducao.funcionario_id}>
+                                                                <td>{reducao.funcionario_nome}</td>
+                                                                <td>{`${Number(reducao.diasConsiderados || 0)} dia(s)`}</td>
+                                                                <td>
+                                                                    {Number(reducao.diasConsiderados) > 0
+                                                                        ? `${Number(reducao.efetividade).toFixed(1)}%`
+                                                                        : "—"}
+                                                                </td>
+                                                                <td>{formatarDuracaoMinutos(Number(reducao.horasEmFaltaMin) || 0)}</td>
+                                                                <td>{Number(reducao.valor) > 0 ? `-${formatarMoeda(reducao.valor)}` : formatarMoeda(0)}</td>
+                                                                <td>{formatarDuracaoMinutos(Number(reducao.horasExtrasMin) || 0)}</td>
+                                                                <td>{Number(reducao.valorHorasExtras) > 0 ? `+${formatarMoeda(reducao.valorHorasExtras)}` : formatarMoeda(0)}</td>
+                                                                <td>
+                                                                    {formatarMoeda(reducao.salario_base)}
+                                                                    {!reducao.temProcessamento && (
+                                                                        <small className="relatorio-reducao-nota"> sem processamento no periodo</small>
+                                                                    )}
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </>
                                     )}
                                 </article>
                             </div>

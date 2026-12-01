@@ -17,6 +17,8 @@ const campos = {
     total_comissoes: processamentoSalarial.total_comissoes,
     total_horas_extras: processamentoSalarial.total_horas_extras,
     valor_horas_extras: processamentoSalarial.valor_horas_extras,
+    total_horas_em_falta: processamentoSalarial.total_horas_em_falta,
+    valor_deducao_assiduidade: processamentoSalarial.valor_deducao_assiduidade,
     total_deducoes: processamentoSalarial.total_deducoes,
     total_a_pagar: processamentoSalarial.total_a_pagar,
     estado: processamentoSalarial.estado,
@@ -110,6 +112,8 @@ const inserirProcessamento = async (tx, {
     total_comissoes,
     total_horas_extras,
     valor_horas_extras,
+    total_horas_em_falta,
+    valor_deducao_assiduidade,
     total_deducoes,
     total_a_pagar
 }) => {
@@ -122,6 +126,8 @@ const inserirProcessamento = async (tx, {
             total_comissoes,
             total_horas_extras,
             valor_horas_extras,
+            total_horas_em_falta,
+            valor_deducao_assiduidade,
             total_deducoes,
             total_a_pagar
         })
@@ -163,10 +169,17 @@ const removerDeducoesPorTipo = async (tx, processamento_id, tipo) => {
         ));
 };
 
-//as horas extras sao recalculadas a partir da assiduidade, tal como a reducao
-const atualizarHorasExtras = async (tx, processamento_id, total_horas_extras, valor_horas_extras) => {
+//as horas em falta e as horas extras sao recalculadas a partir da assiduidade
+const atualizarAssiduidade = async (tx, processamento_id, {
+    total_horas_em_falta,
+    valor_deducao_assiduidade,
+    total_horas_extras,
+    valor_horas_extras
+}) => {
     const [linha] = await tx.update(processamentoSalarial)
         .set({
+            total_horas_em_falta,
+            valor_deducao_assiduidade,
             total_horas_extras,
             valor_horas_extras
         })
@@ -262,7 +275,7 @@ const Salario = {
     somaComissoes,
     inserirProcessamento,
     substituirDeducoes,
-    atualizarHorasExtras,
+    atualizarAssiduidade,
     recalcular,
     inserirDeducao,
     removerDeducoesPorTipo,

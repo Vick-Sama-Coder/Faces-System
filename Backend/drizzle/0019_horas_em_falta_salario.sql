@@ -1,0 +1,2 @@
+ALTER TABLE "processamento_salarial" ADD COLUMN "total_horas_em_falta" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "processamento_salarial" ADD COLUMN "valor_deducao_assiduidade" integer DEFAULT 0 NOT NULL;

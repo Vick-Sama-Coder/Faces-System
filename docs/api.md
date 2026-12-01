@@ -559,8 +559,10 @@ Legenda: 🔒 requer sessão · 👑 só `Administrador` · 🛠️ requer a per
 > das `09:00` conta como atraso, incluindo os minutos após esse horário. As ausências
 > parciais (ex.: sair às 11:00 e regressar às 12:00) descontam o respetivo intervalo às
 > horas trabalhadas e ao salário; podem existir várias no mesmo dia, mas não podem
-> sobrepor-se nem coincidir com uma falta de dia inteiro. Dias sem registo/falta marcada
-> não entram nas horas previstas e não há desconto de almoço.
+> sobrepor-se nem coincidir com uma falta de dia inteiro. O cálculo salarial usa um corte
+> temporal: os dias anteriores contam sempre e o dia de hoje só entra depois de fechado
+> (saída registada ou falta marcada). Meses passados usam o mês inteiro e meses futuros
+> ainda não têm horas previstas. Não há desconto de almoço.
 
 > A ocorrência é registada separadamente do efeito salarial (RN15).
 > Criar ou corrigir um registo de assiduidade recalcula, na mesma transação, a
@@ -587,28 +589,32 @@ Legenda: 🔒 requer sessão · 👑 só `Administrador` · 🛠️ requer a per
 - `PATCH /api/salarios/processamentos/:id/pagar` 🔒(`salarios:gerir`) — `Aprovado` → `Pago`;
   marca as comissões do período como `Paga`. `409` se não estiver aprovado
 - `GET /api/salarios/assiduidade/reducoes?periodo=AAAA-MM` 🔒(`salarios:gerir` ou
-  `relatorios:ler`) — calcula efetividade, reduções e horas extras sem gravar
+  `relatorios:ler`) — calcula efetividade, `diasConsiderados`, `horasEmFaltaMin`,
+  `valorDeducaoAssiduidade`, `horasExtrasMin` e `valorHorasExtras` sem gravar
 - `POST /api/salarios/assiduidade/reducoes` 🔒(`salarios:gerir`) — corpo
-  `{ periodo: "AAAA-MM" }`; grava a redução por assiduidade e as horas extras nos
-  processamentos `Preparado`. Pode ser usada novamente depois de corrigir a assiduidade;
-  substitui a redução anterior sem duplicá-la
+  `{ periodo: "AAAA-MM" }`; grava as horas em falta, a dedução de assiduidade e as
+  horas extras nos processamentos `Preparado`. Pode ser usada novamente depois de
+  corrigir a assiduidade; substitui a dedução anterior sem duplicá-la
 
 > `total_a_pagar = salario_base + total_comissoes + valor_horas_extras − total_deducoes`.
+> `total_deducoes` agrega a dedução automática de assiduidade e as deduções manuais.
 > Só funcionários recebem salário/comissão (RF17).
 
-> Para o cálculo salarial, as horas previstas são `10 × todos os dias do mês` (por exemplo,
-> 310 horas num mês de 31 dias). Somam-se as horas efetivamente trabalhadas no mês, pelo que
-> horas acima de 10 num dia compensam horas em falta noutros dias. Dias sem registo,
+> Para o cálculo salarial, as horas previstas são `10 × dias considerados até ao corte`
+> (por exemplo, 310 horas num mês de 31 dias já fechado). Os dias anteriores contam
+> sempre; o dia de hoje só entra depois de fechado (saída registada ou falta marcada).
+> Meses passados usam o mês inteiro; meses futuros valem zero. Dias sem registo,
 > ocorrências de falta/ausência e intervalos de ausência parcial contam como horas não
 > trabalhadas. O desconto é proporcional:
-> `salario_base × max(0, horas_previstas − horas_trabalhadas) / horas_previstas`, arredondado
-> ao Metical. Assim, sem registos aplica-se o desconto correspondente ao salário base inteiro.
-> Quando as horas trabalhadas ultrapassam a meta mensal, o excedente é pago como horas
-> extras ao valor da hora normal:
-> `valor_horas_extras = salario_base × max(0, horas_trabalhadas − horas_previstas) / horas_previstas`.
-> O processamento guarda `total_horas_extras` (minutos) e `valor_horas_extras` (Meticais).
-> Este cálculo salarial é distinto do resumo diário apresentado na página de controlo de
-> horários, onde o **défice total** é a soma dos défices de cada dia.
+> `valor_deducao_assiduidade = salario_base × max(0, horas_previstas − horas_trabalhadas) / (10 × dias_no_mês)`.
+> O denominador usa o mês completo para que cada hora em falta desconte exactamente o
+> valor da hora; `total_horas_em_falta` guarda os minutos e `valor_deducao_assiduidade`
+> os Meticais. Quando as horas trabalhadas ultrapassam a meta até ao corte, o excedente
+> é pago ao valor da hora normal:
+> `valor_horas_extras = salario_base × max(0, horas_trabalhadas − horas_previstas) / (10 × dias_no_mês)`.
+> O processamento guarda `total_horas_extras` e `total_horas_em_falta` em minutos.
+> A página de horários usa o mesmo corte e mostra, por funcionário, as horas em falta e
+> as horas extras acumuladas, com os respectivos valores estimados.
 
 ## Relatórios — `/api/relatorios`
 
@@ -618,8 +624,8 @@ filtro devolve todo o histórico.
 - `GET /api/relatorios/resumo?de=&ate=` — `{ receita, despesas, resultado }`
 - `GET /api/relatorios/financeiro?de=&ate=` — `{ periodo, resumo, comparacao, receitas,
   despesas, fluxo, salarios, dividas, gerado_por, gerado_em }`. Em `salarios`, cada
-  funcionário inclui `horas_extras_min` e `valor_horas_extras`; o `resumo` agrega os
-  mesmos campos.
+  funcionário inclui `horas_extras_min`, `valor_horas_extras`, `horas_em_falta_min` e
+  `valor_deducao_assiduidade`; o `resumo` agrega os mesmos campos e o total de deduções.
 - `GET /api/relatorios/caixa?de=&ate=` — `{ entradas, saidas, levantamentos, sessoes }`
 - `GET /api/relatorios/servicos?de=&ate=` — serviços mais realizados
 - `GET /api/relatorios/funcionarios?de=&ate=` — serviços e comissões por funcionário

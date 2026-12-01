@@ -85,19 +85,23 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
 - Programação semanal por funcionário, com vários turnos por dia e validação de
   sobreposição.
 - Página de **controlo mensal**: entrada/saída reais por dia, horas trabalhadas, horas
-  previstas (base `09:00–19:00`), défice total, horas extras, percentagem de efectividade,
+  previstas (base `09:00–19:00`), horas em falta, horas extras, percentagem de efectividade,
   faltas marcadas, atrasos após as `09:00` e ocorrências no resumo da equipa.
-- Uma falta marcada equivale a 10 horas de défice; as horas registadas são preservadas
-  para consulta. Dias sem registo não são automaticamente classificados como falta.
-  O **défice total** é a soma dos défices diários; as horas acima da meta mensal são
-  pagas como horas extras no processamento salarial.
+- Uma falta marcada equivale a 10 horas em falta; as horas registadas são preservadas
+  para consulta. O cálculo é acumulado até ao momento: os dias anteriores contam sempre
+  e o dia de hoje só entra depois de fechado (saída registada ou falta marcada). Meses
+  passados usam o mês inteiro e meses futuros valem zero.
+- O resumo mostra quantas horas o funcionário ainda não trabalhou e o valor estimado a
+  descontar, bem como as horas acima da meta e o valor a pagar como horas extras. Estes
+  valores são gravados no processamento salarial (`total_horas_em_falta`,
+  `valor_deducao_assiduidade`, `total_horas_extras` e `valor_horas_extras`).
 - **Ausências parciais**: vários intervalos por dia (ex.: saída para consulta e regresso),
   com motivo opcional. Cada intervalo é descontado às horas trabalhadas e ao salário,
   não pode sobrepor-se a outro nem coincidir com uma falta de dia inteiro.
 - Gravação através de `PUT /api/assiduidade/dia` (cria ou actualiza o par
   `funcionario` + `data` sem duplicar), marcação/remoção de faltas e correcção de
-  ocorrências. As reduções salariais seguem os escalões mensais documentados na API e
-  são aplicadas ao processamento preparado do período.
+  ocorrências. As horas em falta e as horas extras seguem as regras documentadas na API
+  e são aplicadas ao processamento preparado do período.
 - Acesso à programação de qualquer funcionário requer `horarios:gerir`; a página exige
   `assiduidade:gerir`.
 
@@ -152,8 +156,9 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
 ## Salários 🟡 · API completa, sem interface própria
 
 - Processamento mensal (`AAAA-MM`) de todos os funcionários activos:
-  `salário base + comissões + horas extras − deduções`. As horas acima da meta mensal
-  são pagas ao valor da hora normal.
+  `salário base + comissões + horas extras − deduções`. O processamento acumula as
+  horas até ao corte do mês, grava as horas em falta e a dedução de assiduidade, e paga
+  as horas acima da meta ao valor da hora normal.
 - Deduções configuráveis, aprovação (`salarios:aprovar`) e pagamento; ao pagar, as
   comissões do período passam a `Paga`.
 - Sem interface dedicada; operações disponíveis por API.
@@ -165,7 +170,9 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
 - Endpoints: `resumo`, `financeiro`, `caixa`, `servicos`, `funcionarios`, `assiduidade`,
   `clientes`, `fidelizacao`, `anulacoes` e `movimentos` (todos com `de`/`ate` opcionais).
 - O relatório **financeiro** agrega receitas, despesas, fluxo e comparação com o período
-  anterior.
+  anterior. A área salarial mostra horas em falta, dedução de assiduidade, horas extras,
+  valor a pagar e o detalhe por processamento; a aba de assiduidade permite recalcular
+  faltas e extras e refletir tudo no processamento.
 
 ## Gestão de utilizadores (`/gestao-utilizadores`) ✅
 

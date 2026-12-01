@@ -233,10 +233,11 @@ usuario 1───n log_auditoria
   e índice em `assiduidade_id`.
 - **`processamento_salarial`** — `id`, `funcionario_id` (FK), `periodo_inicio`,
   `periodo_fim`, `salario_base`, `total_comissoes`, `total_horas_extras` (minutos acima
-  da meta mensal), `valor_horas_extras` (Meticais), `total_deducoes`, `total_a_pagar`,
-  `estado` (`Preparado`/`Aprovado`/`Pago`), `aprovado_por`, `data_aprovacao`,
-  `data_pagamento`, `criado_em`. Índice único `(funcionario_id, periodo_inicio,
-  periodo_fim)`.
+  da meta até ao corte), `valor_horas_extras` (Meticais), `total_horas_em_falta` (minutos
+  em falta até ao corte), `valor_deducao_assiduidade` (Meticais), `total_deducoes`
+  (assiduidade + deduções manuais), `total_a_pagar`, `estado`
+  (`Preparado`/`Aprovado`/`Pago`), `aprovado_por`, `data_aprovacao`, `data_pagamento`,
+  `criado_em`. Índice único `(funcionario_id, periodo_inicio, periodo_fim)`.
 - **`deducao_salarial`** — `id`, `processamento_id` (FK, `on delete cascade`), `tipo`,
   `descricao`, `valor` (`check > 0`), `motivo`, `aprovado_por`, `criado_em`.
 

@@ -1413,7 +1413,11 @@
 }
 
 .relatorio-payroll-table {
-    min-width: 1040px;
+    min-width: 1280px;
+}
+
+.relatorio-reducao-table {
+    min-width: 1080px;
 }
 
 .relatorio-payroll-extra {

@@ -3,6 +3,7 @@ import test from "node:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
     computarReducoesAssiduidade,
+    diasConsideradosNoPeriodo,
     MINUTOS_PREVISTAS_DIA,
     TIPO_DEDUCAO_ASSIDUIDADE
 } from "../src/services/salario.js";
@@ -26,8 +27,11 @@ function linha(funcionario_id, trabalhadasMin, salario_base = 100_000, diasComRe
         funcionario_id,
         funcionario_nome: `Funcionário ${funcionario_id}`,
         salario_base,
-        trabalhadas_segundos: trabalhadasMin * 60,
-        dias_com_registo: diasComRegisto,
+        trabalhadas_ate_ontem_segundos: trabalhadasMin * 60,
+        trabalhadas_hoje_segundos: 0,
+        dias_com_registo_ate_ontem: diasComRegisto,
+        registos_hoje: 0,
+        hoje_fechado: false,
         tem_processamento: true
     };
 }
@@ -135,10 +139,33 @@ test("conta faltas e sem_registo como zero horas efetivamente trabalhadas", asyn
     assert.match(consulta, /'falta_injustificada'/);
     assert.match(consulta, /'ausencia'/);
     assert.match(consulta, /'sem_registo'/);
-    assert.match(consulta, /count\(a\.id\)::int as dias_com_registo/);
+    assert.match(consulta, /trabalhadas_ate_ontem_segundos/);
+    assert.match(consulta, /trabalhadas_hoje_segundos/);
+    assert.match(consulta, /hoje_fechado/);
     assert.match(consulta, /from assiduidade_ausencia aa/);
     assert.match(consulta, /aa\.assiduidade_id = a\.id/);
     assert.match(consulta, /greatest\(0,/);
+});
+
+test("corta o dia de hoje enquanto nao estiver fechado", () => {
+    const inicioDoMes = diasConsideradosNoPeriodo("2026-12", "2026-12-01");
+    assert.equal(inicioDoMes.diasAteOntem, 0);
+    assert.equal(inicioDoMes.hojeNoPeriodo, true);
+
+    const meioDoMes = diasConsideradosNoPeriodo("2026-12", "2026-12-15");
+    assert.equal(meioDoMes.diasAteOntem, 14);
+    assert.equal(meioDoMes.hoje, "2026-12-15");
+    assert.equal(meioDoMes.hojeNoPeriodo, true);
+});
+
+test("meses passados contam o mes inteiro e meses futuros valem zero", () => {
+    const outubro = diasConsideradosNoPeriodo("2026-10", "2026-12-01");
+    assert.equal(outubro.diasAteOntem, 31);
+    assert.equal(outubro.hojeNoPeriodo, false);
+
+    const futuro = diasConsideradosNoPeriodo("2027-01", "2026-12-01");
+    assert.equal(futuro.diasAteOntem, 0);
+    assert.equal(futuro.hojeNoPeriodo, false);
 });
 
 test("rejeita período inválido antes de consultar a base de dados", async () => {
