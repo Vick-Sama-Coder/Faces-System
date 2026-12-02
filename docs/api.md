@@ -354,7 +354,9 @@ Legenda: 🔒 requer sessão · 👑 só `Administrador` · 🛠️ requer a per
 
 ## Atendimentos — `/api/atendimentos`
 
-- `GET /api/atendimentos?de=&ate=&cliente=&funcionario=&estado=` 🔒 — lista com filtros
+- `GET /api/atendimentos?de=&ate=&cliente=&funcionario=&estado=` 🔒 — lista com filtros.
+  Cada item inclui `funcionarios` (nomes separados por vírgula) e `funcionario_ids`
+  (array de ids), para a interface filtrar por profissional sem abrir cada atendimento.
 - `GET /api/atendimentos/:id` 🔒 — detalhe + `servicos`
 - `POST /api/atendimentos` 🔒🛠️ — corpo:
   `{ cliente_id, servicos: [{ servico_id, funcionario_id, preco_praticado, desconto?, tipo_preco?, usar_beneficio_fidelizacao? }] }`.

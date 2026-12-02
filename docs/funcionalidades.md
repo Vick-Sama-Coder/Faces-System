@@ -39,8 +39,10 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
 
 ## Atendimentos (`/novoAtendimento`) ✅
 
-- Lista (AG Grid) com filtros por período, estado, cliente e funcionário; detalhe do
-  atendimento com serviços, totais, pagamentos e cartão de fidelização.
+- Lista (AG Grid) com filtros por período (presets ou intervalo personalizado), mês,
+  estado, cliente e funcionário; cada linha mostra os profissionais que realizaram os
+  serviços. Detalhe do atendimento com serviços, totais, pagamentos e cartão de
+  fidelização.
 - **Novo atendimento** (modal): cliente, vários serviços, funcionário por linha, preço
   praticado, desconto e possibilidade de usar o 6.º serviço gratuito.
 - Criação transaccional (`POST /api/atendimentos`); o preço fica gravado na linha.

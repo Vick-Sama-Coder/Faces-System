@@ -7,7 +7,7 @@ import "./novoAtendimento.css"
 import "../../Styles/management.css"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { format, isAfter, isToday, isValid, parseISO, startOfDay, subDays } from "date-fns"
+import { endOfDay, format, isAfter, isBefore, isToday, isValid, parseISO, startOfDay, subDays } from "date-fns"
 import { pt } from "date-fns/locale"
 import {
     AlertCircle,
@@ -55,7 +55,13 @@ import {
 import { useAuthStore } from "../../store/authStore.js"
 
 const ESTADOS = ["Todos", "Concluido", "Anulado", "Agendamento"]
-const PERIODOS = ["Todos", "Hoje", "7 dias", "30 dias"]
+const PERIODOS = [
+    { valor: "Todos", rotulo: "Todo o período" },
+    { valor: "Hoje", rotulo: "Hoje" },
+    { valor: "7 dias", rotulo: "Últimos 7 dias" },
+    { valor: "30 dias", rotulo: "Últimos 30 dias" },
+    { valor: "Personalizado", rotulo: "Escolher datas" }
+]
 const FORMAS_PAGAMENTO = ["Dinheiro", "M-Pesa", "e-Mola", "Cartao", "Transferencia", "Outro"]
 
 function formatarMoeda(valor) {
@@ -66,6 +72,44 @@ function dataAtendimento(valor) {
     if (!valor) return null
     const data = typeof valor === "string" ? parseISO(valor) : new Date(valor)
     return isValid(data) ? data : null
+}
+
+// A API devolve os ids como array; a conversao protege a interface caso a
+// base de dados ou um cliente antigo devolva o array serializado em texto.
+function idsFuncionarios(item) {
+    const valor = item?.funcionario_ids
+    if (Array.isArray(valor)) return valor.map((id) => String(id))
+    if (typeof valor === "string" && valor.trim()) {
+        return valor
+            .replace(/^\{|\}$/g, "")
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean)
+    }
+    return []
+}
+
+function correspondeAoMes(data, mes) {
+    if (mes === "Todos") return true
+    return Boolean(data) && format(data, "yyyy-MM") === mes
+}
+
+function correspondeAoPeriodo(data, periodo, de, ate) {
+    if (periodo === "Todos") return true
+    if (!data) return false
+
+    if (periodo === "Hoje") return isToday(data)
+    if (periodo === "7 dias") return isAfter(data, startOfDay(subDays(new Date(), 6)))
+    if (periodo === "30 dias") return isAfter(data, startOfDay(subDays(new Date(), 29)))
+    if (periodo === "Personalizado") {
+        const inicio = de ? startOfDay(parseISO(de)) : null
+        const fim = ate ? endOfDay(parseISO(ate)) : null
+        if (inicio && isBefore(data, inicio)) return false
+        if (fim && isAfter(data, fim)) return false
+        return true
+    }
+
+    return true
 }
 
 function formatarData(valor) {
@@ -362,6 +406,11 @@ function NovoAtendimento() {
     const [erroAgendamentos, setErroAgendamentos] = useState(null)
     const [filtro, setFiltro] = useState("Todos")
     const [periodo, setPeriodo] = useState("Todos")
+    const [mesFiltro, setMesFiltro] = useState("Todos")
+    const [funcionarioFiltro, setFuncionarioFiltro] = useState("Todos")
+    const [dataDe, setDataDe] = useState("")
+    const [dataAte, setDataAte] = useState("")
+    const [funcionarios, setFuncionarios] = useState([])
     const [searchTerm, setSearchTerm] = useState("")
     const [detalhe, setDetalhe] = useState(null)
     const [loadingDetalhe, setLoadingDetalhe] = useState(false)
@@ -467,6 +516,26 @@ function NovoAtendimento() {
             })
             .finally(() => {
                 if (activo) setLoading(false)
+            })
+
+        return () => { activo = false }
+    }, [])
+
+    // Profissionais usados no filtro. Cada atendimento traz os ids de quem
+    // realizou os servicos, por isso o filtro funciona sem novo pedido.
+    useEffect(() => {
+        let activo = true
+
+        getFuncionarios()
+            .then((res) => {
+                if (!activo) return
+                const lista = Array.isArray(res.data)
+                    ? res.data
+                    : (res.data?.funcionarios || [])
+                setFuncionarios(lista)
+            })
+            .catch(() => {
+                if (activo) setFuncionarios([])
             })
 
         return () => { activo = false }
@@ -637,29 +706,39 @@ function NovoAtendimento() {
         return () => window.removeEventListener("keydown", fecharComEscape)
     }, [atendimentoEmEdicao, salvandoEdicao, salvandoPagamentoEdicao, anulandoPagamentoEdicao, cartaoEdicaoAberto])
 
-    const atendimentosFiltrados = useMemo(() => {
+    // Meses presentes nas listas, do mais recente para o mais antigo.
+    const mesesDisponiveis = useMemo(() => {
+        const meses = new Map()
+        const registar = (valor) => {
+            const data = dataAtendimento(valor)
+            if (!data) return
+            const chave = format(data, "yyyy-MM")
+            if (meses.has(chave)) return
+            const rotulo = format(data, "MMMM 'de' yyyy", { locale: pt })
+            meses.set(chave, rotulo.charAt(0).toUpperCase() + rotulo.slice(1))
+        }
+
+        atendimentos.forEach((item) => registar(item.data_hora))
+        agendamentos.forEach((item) => registar(item.criado_em))
+        registar(new Date())
+
+        return [...meses.entries()]
+            .sort(([a], [b]) => b.localeCompare(a))
+            .map(([valor, rotulo]) => ({ valor, rotulo }))
+    }, [atendimentos, agendamentos])
+
+    const atendimentosBase = useMemo(() => {
         const termo = searchTerm.trim().toLowerCase()
-        const hoje = startOfDay(new Date())
-        const limite = periodo === "7 dias"
-            ? subDays(hoje, 6)
-            : periodo === "30 dias"
-                ? subDays(hoje, 29)
-                : null
 
         return atendimentos.filter((item) => {
-            const correspondeEstado = filtro === "Todos" || item.estado === filtro
-            if (!correspondeEstado) return false
-
             const data = dataAtendimento(item.data_hora)
-            let correspondePeriodo = periodo === "Todos"
-            if (!correspondePeriodo && data) {
-                correspondePeriodo = periodo === "Hoje"
-                    ? isToday(data)
-                    : limite
-                        ? isAfter(data, limite)
-                        : true
+
+            if (!correspondeAoMes(data, mesFiltro)) return false
+            if (!correspondeAoPeriodo(data, periodo, dataDe, dataAte)) return false
+            if (funcionarioFiltro !== "Todos"
+                && !idsFuncionarios(item).includes(String(funcionarioFiltro))) {
+                return false
             }
-            if (!correspondePeriodo) return false
             if (!termo) return true
 
             return String(item.cliente_nome || "").toLowerCase().includes(termo)
@@ -667,28 +746,22 @@ function NovoAtendimento() {
                 || String(item.cliente_telefone || "").includes(termo)
                 || String(item.id).includes(termo)
         })
-    }, [atendimentos, filtro, periodo, searchTerm])
+    }, [atendimentos, mesFiltro, periodo, dataDe, dataAte, funcionarioFiltro, searchTerm])
+
+    const atendimentosFiltrados = useMemo(() => (
+        filtro === "Todos"
+            ? atendimentosBase
+            : atendimentosBase.filter((item) => item.estado === filtro)
+    ), [atendimentosBase, filtro])
 
     const agendamentosFiltrados = useMemo(() => {
         const termo = searchTerm.trim().toLowerCase()
-        const hoje = startOfDay(new Date())
-        const limite = periodo === "7 dias"
-            ? subDays(hoje, 6)
-            : periodo === "30 dias"
-                ? subDays(hoje, 29)
-                : null
 
         return agendamentos.filter((item) => {
             const data = dataAtendimento(item.criado_em)
-            let correspondePeriodo = periodo === "Todos"
-            if (!correspondePeriodo && data) {
-                correspondePeriodo = periodo === "Hoje"
-                    ? isToday(data)
-                    : limite
-                        ? isAfter(data, limite)
-                        : true
-            }
-            if (!correspondePeriodo) return false
+
+            if (!correspondeAoMes(data, mesFiltro)) return false
+            if (!correspondeAoPeriodo(data, periodo, dataDe, dataAte)) return false
             if (!termo) return true
 
             return String(item.cliente_nome || "").toLowerCase().includes(termo)
@@ -696,17 +769,17 @@ function NovoAtendimento() {
                 || String(item.cliente_telefone || "").includes(termo)
                 || String(item.id).includes(termo)
         })
-    }, [agendamentos, periodo, searchTerm])
+    }, [agendamentos, mesFiltro, periodo, dataDe, dataAte, searchTerm])
 
     const contagemEstados = useMemo(() => {
-        const contagem = { Todos: atendimentos.length }
+        const contagem = { Todos: atendimentosBase.length }
         ESTADOS.slice(1).forEach((estado) => {
             if (estado === "Agendamento") return
-            contagem[estado] = atendimentos.filter((item) => item.estado === estado).length
+            contagem[estado] = atendimentosBase.filter((item) => item.estado === estado).length
         })
-        contagem.Agendamento = agendamentos.length
+        contagem.Agendamento = agendamentosFiltrados.length
         return contagem
-    }, [atendimentos, agendamentos])
+    }, [atendimentosBase, agendamentosFiltrados])
 
     const mostrarAgendamentos = filtro === "Agendamento"
     const listaFiltrada = mostrarAgendamentos ? agendamentosFiltrados : atendimentosFiltrados
@@ -717,14 +790,24 @@ function NovoAtendimento() {
 
     const concluidos = contagemEstados.Concluido || 0
     const anulados = contagemEstados.Anulado || 0
-    const totalRecebido = atendimentos.reduce((acc, item) => acc + (Number(item.valor_pago) || 0), 0)
-    const totalPendente = atendimentos.reduce((acc, item) => acc + saldoDoAtendimento(item), 0)
+    const totalRecebido = atendimentosBase.reduce((acc, item) => acc + (Number(item.valor_pago) || 0), 0)
+    const totalPendente = atendimentosBase.reduce((acc, item) => acc + saldoDoAtendimento(item), 0)
     const atendimentosHoje = atendimentos.filter((item) => {
         const data = dataAtendimento(item.data_hora)
         return data ? isToday(data) : false
     }).length
-    const temFiltros = Boolean(searchTerm.trim() || filtro !== "Todos" || periodo !== "Todos")
-    const temFiltrosLista = Boolean(searchTerm.trim() || periodo !== "Todos")
+    const temFiltros = Boolean(
+        searchTerm.trim()
+        || filtro !== "Todos"
+        || periodo !== "Todos"
+        || mesFiltro !== "Todos"
+        || funcionarioFiltro !== "Todos"
+    )
+    const temFiltrosLista = Boolean(
+        searchTerm.trim()
+        || periodo !== "Todos"
+        || mesFiltro !== "Todos"
+    )
 
     const clientesEdicaoDisponiveis = useMemo(() => {
         const idAtual = String(atendimentoEmEdicao?.cliente_id ?? "")
@@ -1244,11 +1327,19 @@ function NovoAtendimento() {
         setSearchTerm("")
         setFiltro("Todos")
         setPeriodo("Todos")
+        setMesFiltro("Todos")
+        setFuncionarioFiltro("Todos")
+        setDataDe("")
+        setDataAte("")
     }
 
     function limparFiltrosLista() {
         setSearchTerm("")
         setPeriodo("Todos")
+        setMesFiltro("Todos")
+        setFuncionarioFiltro("Todos")
+        setDataDe("")
+        setDataAte("")
     }
 
     function exportarAtendimentos() {
@@ -1287,6 +1378,13 @@ function NovoAtendimento() {
             cellRenderer: DataAtendimentoCell,
             valueFormatter: (params) => formatarData(params.value),
             comparator: (a, b) => new Date(a || 0) - new Date(b || 0)
+        },
+        {
+            headerName: "Funcionário",
+            field: "funcionarios",
+            flex: 1.1,
+            minWidth: 160,
+            valueFormatter: (params) => params.value || "—"
         },
         {
             headerName: "Estado",
@@ -2277,13 +2375,77 @@ function NovoAtendimento() {
                                 aria-label="Filtrar por período"
                             >
                                 {PERIODOS.map((opcao) => (
-                                    <option key={opcao} value={opcao}>
-                                        {opcao === "Todos" ? "Todo o período" : opcao}
+                                    <option key={opcao.valor} value={opcao.valor}>
+                                        {opcao.rotulo}
                                     </option>
                                 ))}
                             </select>
                             <ChevronDown size={15} />
                         </div>
+
+                        {periodo === "Personalizado" && (
+                            <div className="mgmt-date-range">
+                                <label className="mgmt-date-field">
+                                    <span>De</span>
+                                    <input
+                                        type="date"
+                                        className="mgmt-date-input"
+                                        value={dataDe}
+                                        max={dataAte || undefined}
+                                        onChange={(event) => setDataDe(event.target.value)}
+                                        aria-label="Data inicial"
+                                    />
+                                </label>
+                                <label className="mgmt-date-field">
+                                    <span>Até</span>
+                                    <input
+                                        type="date"
+                                        className="mgmt-date-input"
+                                        value={dataAte}
+                                        min={dataDe || undefined}
+                                        onChange={(event) => setDataAte(event.target.value)}
+                                        aria-label="Data final"
+                                    />
+                                </label>
+                            </div>
+                        )}
+
+                        <div className="mgmt-select-wrap">
+                            <select
+                                className="mgmt-select"
+                                value={mesFiltro}
+                                onChange={(event) => setMesFiltro(event.target.value)}
+                                aria-label="Filtrar por mês"
+                            >
+                                <option value="Todos">Todos os meses</option>
+                                {mesesDisponiveis.map((mes) => (
+                                    <option key={mes.valor} value={mes.valor}>
+                                        {mes.rotulo}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown size={15} />
+                        </div>
+
+                        {!mostrarAgendamentos && (
+                            <div className="mgmt-select-wrap">
+                                <select
+                                    className="mgmt-select"
+                                    value={funcionarioFiltro}
+                                    onChange={(event) => setFuncionarioFiltro(event.target.value)}
+                                    aria-label="Filtrar por funcionário"
+                                >
+                                    <option value="Todos">Todos os funcionários</option>
+                                    {funcionarios.map((funcionario) => (
+                                        <option key={funcionario.id} value={String(funcionario.id)}>
+                                            {funcionario.nome}
+                                            {funcionario.estado === "Inativo" ? " (inativo)" : ""}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown size={15} />
+                            </div>
+                        )}
 
                         <span className="mgmt-toolbar-meta">
                             <strong>{listaFiltrada.length}</strong>

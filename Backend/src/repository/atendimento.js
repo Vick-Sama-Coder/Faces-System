@@ -46,7 +46,22 @@ const campos = {
           from cartao_fidelizacao cf
          where cf.cliente_id = ${atendimento.cliente_id}
            and cf.estado = 'Ativo'
-    )`
+    )`,
+    // Funcionarios que realizaram os servicos, para a listagem poder filtrar
+    // por profissional sem precisar de abrir cada atendimento.
+    funcionarios: sql`coalesce((
+        select string_agg(distinct f.nome, ', ' order by f.nome)
+          from atendimento_servico asv
+          join funcionario f on f.id = asv.funcionario_id
+         where asv.atendimento_id = ${atendimento.id}
+           and asv.estado = 'Ativo'
+    ), '')`,
+    funcionario_ids: sql`coalesce((
+        select array_agg(distinct asv.funcionario_id)
+          from atendimento_servico asv
+         where asv.atendimento_id = ${atendimento.id}
+           and asv.estado = 'Ativo'
+    ), '{}'::int[])`
 };
 
 //listagem com filtros opcionais (periodo, cliente, funcionario, estado)
