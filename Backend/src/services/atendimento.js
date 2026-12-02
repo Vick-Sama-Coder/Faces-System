@@ -564,13 +564,16 @@ const atualizar = async (atendimento_id, { cliente_id, data_hora, servicos }, re
             }
 
             await Atendimento.recalcular(tx, atendimento_id);
+            quantidadeServicos = servicos.length;
+        }
 
+        // A data do atendimento tambem define o mes da comissao. Sincroniza
+        // sempre que a data ou as linhas mudam, mesmo que so a data mude.
+        if (servicos !== undefined || data_hora !== undefined) {
             // A sincronizacao valida que o total continua a cobrir os
             // pagamentos e atualiza as comissoes das linhas.
             const sincronizado = await sincronizarComissoes(tx, atendimento_id);
             totalFinal = sincronizado.total;
-
-            quantidadeServicos = servicos.length;
         }
 
         // A mudanca de cliente tem de acompanhar todas as linhas, mesmo quando

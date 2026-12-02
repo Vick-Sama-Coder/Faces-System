@@ -163,8 +163,10 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
   comissões do período passam a `Paga`.
 - Comissões ainda elegíveis de atendimentos anulados não entram no processamento;
   as já pagas permanecem no histórico salarial.
-- Editar um atendimento atualiza a comissão sem a mudar de mês e recalcula os
-  processamentos `Preparado` do funcionário; folhas `Aprovado`/`Pago` ficam fechadas.
+- A comissão pertence ao mês do serviço: corrigir a data de um atendimento move a
+  comissão para o mês correto; editar valores recalcula a comissão e os
+  processamentos `Preparado` do funcionário. Folhas `Aprovado`/`Pago` ficam fechadas
+  e as comissões já pagas mantêm o mês da folha.
 - Sem interface dedicada; operações disponíveis por API.
 
 ## Relatórios (`/relatorio`) ✅

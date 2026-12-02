@@ -82,6 +82,8 @@ const servicos = async ({ de, ate } = {}) => {
 };
 
 //as comissoes vem de subquery para o total nao multiplicar as linhas dos servicos
+//o desempenho segue a data do servico: a comissao aparece no mesmo periodo da
+//receita, mesmo que a linha tenha sido gerada/paga noutro mes.
 const funcionarios = async ({ de, ate } = {}) => {
     const resultado = await db.execute(sql`
         select f.id as funcionario_id, f.nome as funcionario_nome,
@@ -94,7 +96,7 @@ const funcionarios = async ({ de, ate } = {}) => {
                            join atendimento a on a.id = es.atendimento_id
                           where co.funcionario_id = f.id
                             and (a.estado <> 'Anulado' or co.estado = 'Paga')
-                            and (${periodo(sql`co.criado_em::date`, de, ate)})), 0)::int as total_comissoes
+                            and (${periodo(sql`a.data_hora::date`, de, ate)})), 0)::int as total_comissoes
            from funcionario f
            left join (
                 select es.funcionario_id, count(*) as servicos, sum(es.valor_final) as total_servicos

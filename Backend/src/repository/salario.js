@@ -196,15 +196,16 @@ const atualizarAssiduidade = async (tx, processamento_id, {
     return linha || null;
 };
 
-//Depois de uma comissao mudar (edicao/anulacao/pagamento de atendimento), os
-//processamentos ainda em Preparado tem de acompanhar. So estes podem mudar;
-//aprovados/pagos ficam fechados. O total usa as comissoes Elegivel do periodo,
-//tal como o processamento inicial.
+//Depois de uma comissao ou do salario base mudar, os processamentos ainda em
+//Preparado tem de acompanhar. So estes podem mudar; aprovados/pagos ficam
+//fechados. O total usa as comissoes Elegivel do periodo, tal como o
+//processamento inicial, e o salario base atual do funcionario.
 const recalcularProcessamentosPreparados = async (executor) => {
     await executor.execute(sql`
         update processamento_salarial p
-           set total_comissoes = t.total_comissoes,
-               total_a_pagar = p.salario_base + t.total_comissoes
+           set salario_base = f.salario,
+               total_comissoes = t.total_comissoes,
+               total_a_pagar = f.salario + t.total_comissoes
                              + p.valor_horas_extras - p.total_deducoes
           from (
               select p2.id,
@@ -219,8 +220,10 @@ const recalcularProcessamentosPreparados = async (executor) => {
                where p2.estado = 'Preparado'
                  and (c.id is null or a.estado <> 'Anulado')
                group by p2.id
-          ) t
+          ) t,
+          funcionario f
          where p.id = t.id
+           and f.id = p.funcionario_id
     `);
 };
 

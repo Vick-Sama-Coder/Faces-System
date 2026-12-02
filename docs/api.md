@@ -417,10 +417,11 @@ Legenda: 🔒 requer sessão · 👑 só `Administrador` · 🛠️ requer a per
 
 > A taxa é a específica do serviço (`comissao_config`) ou, na sua ausência, a geral do
 > funcionário; a base é o `valor_final` do serviço. A geração é idempotente.
-> Ao editar um atendimento, a comissão é atualizada sem mudar de mês (mantém o
-> `criado_em` original) e os processamentos `Preparado` do funcionário são recalculados.
-> Comissões ainda `Elegivel` de atendimentos anulados não entram no processamento
-> salarial; as que já foram pagas mantêm-se no histórico.
+> A comissão pertence ao mês do serviço (`atendimento.data_hora`): ao corrigir a data
+> do atendimento, a comissão acompanha; comissões já pagas mantêm o mês da folha.
+> Editar um atendimento recalcula a comissão e os processamentos `Preparado` do
+> funcionário. Comissões ainda `Elegivel` de atendimentos anulados não entram no
+> processamento salarial; as que já foram pagas mantêm-se no histórico.
 
 ---
 

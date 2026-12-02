@@ -40,6 +40,10 @@ const findAll = async ({ funcionario: funcionarioId, de, ate, estado } = {}) => 
 //Nos servicos consumidos de um agendamento pre-pago a linha do atendimento tem
 //valor zero (a receita foi reconhecida no pagamento); a base da comissao e o
 //preco unitario acordado no agendamento.
+//
+//A comissao pertence ao mes do servico, nao ao dia em que a linha foi gerada.
+//Assim a receita e a comissao do mesmo atendimento aparecem sempre no mesmo
+//periodo, mesmo que o pagamento ou uma correcao aconteca meses depois.
 const gerarParaAtendimento = async (
     tx,
     atendimento_id,
@@ -48,26 +52,29 @@ const gerarParaAtendimento = async (
     const filtroAgendamento = apenasAgendamento
         ? sql`and s.agendamento_servico_id is not null`
         : sql``;
-    // Numa edicao o valor/taxa/funcionario podem mudar. Atualizar a linha
-    // existente preserva criado_em (o mes a que a comissao pertence) e evita
-    // que uma correcao mova a comissao para o mes atual.
+    // Numa edicao o valor/taxa/funcionario/data podem mudar. Atualizar a linha
+    // existente acompanha a data do servico; comissoes ja pagas ficam intactas
+    // porque sao historico de folha.
     const conflito = atualizar
         ? sql`do update set
                   funcionario_id = excluded.funcionario_id,
                   taxa = excluded.taxa,
                   base_calculo = excluded.base_calculo,
-                  valor_comissao = excluded.valor_comissao
+                  valor_comissao = excluded.valor_comissao,
+                  criado_em = excluded.criado_em
                 where comissao.estado <> 'Paga'`
         : sql`do nothing`;
 
     await tx.execute(sql`
-        insert into comissao (atendimento_servico_id, funcionario_id, taxa, base_calculo, valor_comissao)
+        insert into comissao (atendimento_servico_id, funcionario_id, taxa, base_calculo, valor_comissao, criado_em)
         select s.id,
                s.funcionario_id,
                coalesce(cc.taxa_percentual, f.comissao_percentual),
                coalesce(ags.preco_unitario, s.valor_final),
-               round(coalesce(ags.preco_unitario, s.valor_final) * coalesce(cc.taxa_percentual, f.comissao_percentual) / 100)::int
+               round(coalesce(ags.preco_unitario, s.valor_final) * coalesce(cc.taxa_percentual, f.comissao_percentual) / 100)::int,
+               a.data_hora
           from atendimento_servico s
+          join atendimento a on a.id = s.atendimento_id
           join funcionario f on f.id = s.funcionario_id
           left join agendamento_servico ags on ags.id = s.agendamento_servico_id
           left join lateral (

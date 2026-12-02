@@ -3,6 +3,7 @@ import Agendamento from '../repository/agendamento.js';
 import Atendimento from '../repository/atendimento.js';
 import Servico from '../repository/servico.js';
 import Comissao from '../repository/comissao.js';
+import Salario from '../repository/salario.js';
 import Caixa from '../repository/caixa.js';
 import FidelizacaoService from './fidelizacao.js';
 import AuditoriaService from './auditoria.js';
@@ -294,6 +295,7 @@ const consumir = async (id, { itens, data_hora, registado_por }) => {
         // A comissao e gerada na execucao, usando o preco do agendamento como
         // base (as linhas do atendimento ficam a zero).
         await Comissao.gerarParaAtendimento(tx, atendimento_id);
+        await Salario.recalcularProcessamentosPreparados(tx);
 
         const restante = [...porId.values()].reduce(
             (total, linha) => total + Number(linha.quantidade_restante),

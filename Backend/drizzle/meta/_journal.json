@@ -141,6 +141,13 @@
       "when": 1796114986631,
       "tag": "0019_horas_em_falta_salario",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796213686266,
+      "tag": "0020_comissao_data_servico",
+      "breakpoints": true
     }
   ]
 }

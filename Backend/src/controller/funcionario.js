@@ -1,5 +1,7 @@
 import Funcionario from "../repository/funcionario.js";
 import ComissaoConfig from "../repository/comissao_config.js";
+import Salario from "../repository/salario.js";
+import db from "../db/client.js";
 import { codigoPostgres } from "../utils/erro.js";
 
 //arredonda valores monetarios a 2 casas
@@ -62,6 +64,10 @@ const updateFuncionario = async (req, res, next) => {
         if (!funcionario) {
             return res.status(404).json({ message: "Funcionario nao encontrado" });
         }
+
+        // Salario/comissao novos podem mudar o total a pagar de folhas ainda
+        // abertas. As aprovadas/pagas ficam fechadas.
+        await Salario.recalcularProcessamentosPreparados(db);
 
         res.status(200).json(funcionario);
     } catch (error) {
