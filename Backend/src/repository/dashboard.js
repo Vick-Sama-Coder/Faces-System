@@ -10,14 +10,16 @@ const resumo = async () => {
                             from pagamento_parcela pp
                             join pagamento p on p.id = pp.pagamento_id
                             left join atendimento a on a.id = p.atendimento_id
+                            left join agendamento ag on ag.id = p.agendamento_id
                            where p.estado <> 'Anulado'
                              and (p.atendimento_id is null or a.estado <> 'Anulado')
-                             and p.data_hora >= date_trunc('month', current_date)
-                             and p.data_hora < date_trunc('month', current_date) + interval '1 month'), 0)
+                             and coalesce(a.data_hora, ag.criado_em, p.data_hora) >= date_trunc('month', current_date)
+                             and coalesce(a.data_hora, ag.criado_em, p.data_hora) < date_trunc('month', current_date) + interval '1 month'), 0)
                 - coalesce((select sum(r.valor)
                               from agendamento_reembolso r
-                             where r.data_hora >= date_trunc('month', current_date)
-                               and r.data_hora < date_trunc('month', current_date) + interval '1 month'), 0)
+                              join agendamento ag on ag.id = r.agendamento_id
+                             where ag.criado_em >= date_trunc('month', current_date)
+                               and ag.criado_em < date_trunc('month', current_date) + interval '1 month'), 0)
             )::int as receita,
             coalesce((select sum(d.valor_total)
                         from despesa d
@@ -29,14 +31,16 @@ const resumo = async () => {
                             from pagamento_parcela pp
                             join pagamento p on p.id = pp.pagamento_id
                             left join atendimento a on a.id = p.atendimento_id
+                            left join agendamento ag on ag.id = p.agendamento_id
                            where p.estado <> 'Anulado'
                              and (p.atendimento_id is null or a.estado <> 'Anulado')
-                             and p.data_hora >= date_trunc('month', current_date) - interval '1 month'
-                             and p.data_hora < date_trunc('month', current_date)), 0)
+                             and coalesce(a.data_hora, ag.criado_em, p.data_hora) >= date_trunc('month', current_date) - interval '1 month'
+                             and coalesce(a.data_hora, ag.criado_em, p.data_hora) < date_trunc('month', current_date)), 0)
                 - coalesce((select sum(r.valor)
                               from agendamento_reembolso r
-                             where r.data_hora >= date_trunc('month', current_date) - interval '1 month'
-                               and r.data_hora < date_trunc('month', current_date)), 0)
+                              join agendamento ag on ag.id = r.agendamento_id
+                             where ag.criado_em >= date_trunc('month', current_date) - interval '1 month'
+                               and ag.criado_em < date_trunc('month', current_date)), 0)
             )::int as receita_anterior,
             coalesce((select sum(d.valor_total)
                         from despesa d
@@ -96,14 +100,16 @@ const serie = async () => {
                             from pagamento_parcela pp
                             join pagamento p on p.id = pp.pagamento_id
                             left join atendimento a on a.id = p.atendimento_id
+                            left join agendamento ag on ag.id = p.agendamento_id
                            where p.estado <> 'Anulado'
                              and (p.atendimento_id is null or a.estado <> 'Anulado')
-                             and p.data_hora >= m.mes
-                             and p.data_hora < m.mes + interval '1 month'), 0)
+                             and coalesce(a.data_hora, ag.criado_em, p.data_hora) >= m.mes
+                             and coalesce(a.data_hora, ag.criado_em, p.data_hora) < m.mes + interval '1 month'), 0)
                 - coalesce((select sum(r.valor)
                               from agendamento_reembolso r
-                             where r.data_hora >= m.mes
-                               and r.data_hora < m.mes + interval '1 month'), 0)
+                              join agendamento ag on ag.id = r.agendamento_id
+                             where ag.criado_em >= m.mes
+                               and ag.criado_em < m.mes + interval '1 month'), 0)
             )::int as receita,
             coalesce((select sum(d.valor_total)
                         from despesa d

@@ -656,6 +656,12 @@ filtro devolve todo o histórico.
 - `GET /api/relatorios/movimentos?de=&ate=` — movimentos do caixa, incluindo
   `metodo_pagamento` para permitir filtrar o fluxo por método
 
+> A **receita recebida** é atribuída ao período do serviço (`atendimento.data_hora`)
+> ou da criação do agendamento, e não ao dia em que o pagamento foi registado. Assim,
+> corrigir a data de um atendimento move também a receita recebida para o mês correto.
+> O **fluxo de caixa** continua a usar a data real de cada movimento. `valores_a_receber`
+> e as dívidas a receber respeitam o período pedido.
+
 ---
 
 ## Catálogo público — `/api/public` 🔓 (sem sessão)

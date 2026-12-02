@@ -176,12 +176,14 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
 - Endpoints: `resumo`, `financeiro`, `caixa`, `servicos`, `funcionarios`, `assiduidade`,
   `clientes`, `fidelizacao`, `anulacoes` e `movimentos` (todos com `de`/`ate` opcionais).
 - O relatório **financeiro** agrega receitas, despesas, fluxo e comparação com o período
-  anterior. A área salarial mostra horas em falta, dedução de assiduidade, horas extras,
-  valor a pagar e o detalhe por processamento. Para meses ainda sem folha, a assiduidade
-  é calculada a partir dos registos do intervalo e apresentada como estimativa, já
-  incluída no total a pagar e no saldo pendente; ao gerar a folha, o valor processado
-  substitui a estimativa. A aba de assiduidade permite recalcular faltas e extras e
-  refletir tudo no processamento.
+  anterior. A receita recebida segue a data do serviço (ou da criação do agendamento),
+  não a data em que o pagamento foi registado; o fluxo de caixa continua a usar a data
+  real do movimento. A área salarial mostra horas em falta, dedução de assiduidade,
+  horas extras, valor a pagar e o detalhe por processamento. Para meses ainda sem folha,
+  a assiduidade é calculada a partir dos registos do intervalo e apresentada como
+  estimativa, já incluída no total a pagar e no saldo pendente; ao gerar a folha, o
+  valor processado substitui a estimativa. A aba de assiduidade permite recalcular
+  faltas e extras e refletir tudo no processamento.
 - O relatório volta a carregar os dados após escritas no sistema (atendimentos,
   pagamentos, assiduidade, despesas, etc.), ao voltar ao separador e ao sincronizar
   alterações feitas offline; não é necessário recarregar a página.

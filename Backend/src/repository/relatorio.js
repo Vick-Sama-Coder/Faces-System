@@ -8,7 +8,10 @@ const periodo = (coluna, de, ate) => sql`
     and (${ate ?? null}::date is null or ${coluna} <= ${ate ?? null})
 `;
 
-//so parcelas de pagamentos nao anulados contam como receita, para nao contar dinheiro devolvido
+//so parcelas de pagamentos nao anulados contam como receita, para nao contar dinheiro devolvido.
+//A receita pertence ao periodo do servico (atendimento.data_hora) ou do agendamento
+//que a originou, e nao ao dia em que o pagamento foi registado. Assim, corrigir a
+//data de um atendimento move tambem a receita recebida para o mes correto.
 const resumo = async ({ de, ate } = {}) => {
     const resultado = await db.execute(sql`
         select
@@ -17,12 +20,14 @@ const resumo = async ({ de, ate } = {}) => {
                             from pagamento_parcela pp
                             join pagamento p on p.id = pp.pagamento_id
                             left join atendimento a on a.id = p.atendimento_id
+                            left join agendamento ag on ag.id = p.agendamento_id
                            where p.estado <> 'Anulado'
                              and (p.atendimento_id is null or a.estado <> 'Anulado')
-                             and (${periodo(sql`p.data_hora::date`, de, ate)})), 0)
+                             and (${periodo(sql`coalesce(a.data_hora, ag.criado_em, p.data_hora)::date`, de, ate)})), 0)
                 - coalesce((select sum(r.valor)
                               from agendamento_reembolso r
-                             where (${periodo(sql`r.data_hora::date`, de, ate)})), 0)
+                              join agendamento ag on ag.id = r.agendamento_id
+                             where (${periodo(sql`ag.criado_em::date`, de, ate)})), 0)
             )::int as receita,
             coalesce((select sum(d.valor_total)
                         from despesa d
@@ -304,16 +309,19 @@ const resumoFinanceiro = async ({ de, ate } = {}) => {
                             from pagamento_parcela pp
                             join pagamento p on p.id = pp.pagamento_id
                             left join atendimento a on a.id = p.atendimento_id
+                            left join agendamento ag on ag.id = p.agendamento_id
                            where p.estado <> 'Anulado'
                              and (p.atendimento_id is null or a.estado <> 'Anulado')
-                             and (${periodo(sql`p.data_hora::date`, de, ate)})), 0)
+                             and (${periodo(sql`coalesce(a.data_hora, ag.criado_em, p.data_hora)::date`, de, ate)})), 0)
                 - coalesce((select sum(r.valor)
                               from agendamento_reembolso r
-                             where (${periodo(sql`r.data_hora::date`, de, ate)})), 0)
+                              join agendamento ag on ag.id = r.agendamento_id
+                             where (${periodo(sql`ag.criado_em::date`, de, ate)})), 0)
             )::int as receitas_recebidas,
             coalesce((select sum(r.valor)
                         from agendamento_reembolso r
-                       where (${periodo(sql`r.data_hora::date`, de, ate)})), 0)::int as reembolsos,
+                        join agendamento ag on ag.id = r.agendamento_id
+                       where (${periodo(sql`ag.criado_em::date`, de, ate)})), 0)::int as reembolsos,
             coalesce((select sum(a.valor_total)
                         from atendimento a
                        where a.estado <> 'Anulado'
@@ -368,7 +376,8 @@ const resumoFinanceiro = async ({ de, ate } = {}) => {
                              group by p.atendimento_id
                         ) pg on pg.atendimento_id = a.id
                        where a.estado = 'Concluido'
-                         and a.valor_total > coalesce(pg.pago, 0)), 0)::int as valores_a_receber
+                         and a.valor_total > coalesce(pg.pago, 0)
+                         and (${periodo(sql`a.data_hora::date`, de, ate)})), 0)::int as valores_a_receber
     `);
 
     return resultado.rows[0] || {
@@ -394,9 +403,10 @@ const receitasPorMetodo = async ({ de, ate } = {}) => {
               from pagamento_parcela pp
               join pagamento p on p.id = pp.pagamento_id
               left join atendimento a on a.id = p.atendimento_id
+              left join agendamento ag on ag.id = p.agendamento_id
              where p.estado <> 'Anulado'
                and (p.atendimento_id is null or a.estado <> 'Anulado')
-               and (${periodo(sql`p.data_hora::date`, de, ate)})
+               and (${periodo(sql`coalesce(a.data_hora, ag.criado_em, p.data_hora)::date`, de, ate)})
 
             union all
 
@@ -404,7 +414,8 @@ const receitasPorMetodo = async ({ de, ate } = {}) => {
                    0 as quantidade,
                    -r.valor::int as valor
               from agendamento_reembolso r
-             where (${periodo(sql`r.data_hora::date`, de, ate)})
+              join agendamento ag on ag.id = r.agendamento_id
+             where (${periodo(sql`ag.criado_em::date`, de, ate)})
         )
         select metodo,
                coalesce(sum(quantidade), 0)::int as quantidade,
@@ -868,6 +879,7 @@ const dividasFinanceiro = async ({ de, ate, salarioDe, salarioAte } = {}) => {
               ) pg on pg.atendimento_id = a.id
              where a.estado = 'Concluido'
                and a.valor_total > coalesce(pg.pago, 0)
+               and (${periodo(sql`a.data_hora::date`, de, ate)})
              order by dias_atraso desc, a.data_hora asc
              limit 100
         `),
