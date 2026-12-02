@@ -51,6 +51,7 @@ import {
     getRelatorioReducoesAssiduidade,
     processarSalarios
 } from "../../services/api.js";
+import { ouvirDadosAlterados } from "../../services/dataEvents.js";
 import CashFlowChart from "../../components/charts/CashFlowChart.jsx";
 import CategoryDonut from "../../components/charts/CategoryDonut.jsx";
 import RankingBarChart from "../../components/charts/RankingBarChart.jsx";
@@ -153,6 +154,36 @@ function periodoDoPreset(preset) {
     }
 }
 
+// O periodo escolhido sobrevive a ida ao horario/atendimentos e volta ao
+// relatorio. Sem isto, voltar a pagina repunha "Este mes" e uma alteracao
+// feita noutro mes parecia nao ter chegado ao relatorio.
+const CHAVE_PERIODO = "faces:relatorio-periodo";
+
+function lerPeriodoGuardado() {
+    try {
+        const guardado = JSON.parse(sessionStorage.getItem(CHAVE_PERIODO) || "null");
+        if (!guardado || typeof guardado !== "object") return null;
+
+        const de = typeof guardado.de === "string" ? guardado.de : "";
+        const ate = typeof guardado.ate === "string" ? guardado.ate : "";
+        const dataValida = (valor) => valor === "" || /^\d{4}-\d{2}-\d{2}$/.test(valor);
+
+        if (!dataValida(de) || !dataValida(ate)) return null;
+        if (de && ate && de > ate) return null;
+
+        const preset = typeof guardado.preset === "string" ? guardado.preset : "custom";
+        // Presets relativos ("Este mes", "Ultimos 30 dias", ...) sao
+        // recalculados para continuarem corretos se o mes mudar.
+        if (preset !== "custom" && PRESETS.some((item) => item.id === preset)) {
+            return { ...periodoDoPreset(preset), preset };
+        }
+
+        return { de, ate, preset };
+    } catch {
+        return null;
+    }
+}
+
 function iniciais(nome) {
     const partes = String(nome || "").trim().split(/\s+/).filter(Boolean);
     if (partes.length === 0) return "?";
@@ -171,9 +202,19 @@ function Vazio({ titulo, texto }) {
 }
 
 function Relatorio() {
-    const [filtros, setFiltros] = useState(() => periodoDoPreset("mes"));
-    const [periodo, setPeriodo] = useState(() => periodoDoPreset("mes"));
-    const [presetAtivo, setPresetAtivo] = useState("mes");
+    const [periodoInicial] = useState(() => {
+        const guardado = lerPeriodoGuardado();
+        return guardado || { ...periodoDoPreset("mes"), preset: "mes" };
+    });
+    const [filtros, setFiltros] = useState(() => ({
+        de: periodoInicial.de,
+        ate: periodoInicial.ate
+    }));
+    const [periodo, setPeriodo] = useState(() => ({
+        de: periodoInicial.de,
+        ate: periodoInicial.ate
+    }));
+    const [presetAtivo, setPresetAtivo] = useState(periodoInicial.preset || "mes");
     const [dados, setDados] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -257,6 +298,50 @@ function Relatorio() {
         carregar();
         return () => { activo = false; };
     }, [periodo.de, periodo.ate, recarregar]);
+
+    // Alteracoes feitas noutra pagina ou noutra aba (atendimentos, pagamentos,
+    // assiduidade, despesas, etc.) voltam a carregar o relatorio sem obrigar a
+    // um refresh manual. O debounce evita varios pedidos na mesma operacao.
+    useEffect(() => {
+        let temporizador = null;
+
+        function agendarAtualizacao() {
+            if (temporizador) clearTimeout(temporizador);
+            temporizador = setTimeout(() => {
+                temporizador = null;
+                setRecarregar((valor) => valor + 1);
+            }, 250);
+        }
+
+        function aoVoltarVisivel() {
+            if (document.visibilityState === "visible") agendarAtualizacao();
+        }
+
+        const removerListener = ouvirDadosAlterados(agendarAtualizacao);
+        document.addEventListener("visibilitychange", aoVoltarVisivel);
+        window.addEventListener("focus", aoVoltarVisivel);
+        window.addEventListener("faces:offline-synced", agendarAtualizacao);
+
+        return () => {
+            removerListener();
+            if (temporizador) clearTimeout(temporizador);
+            document.removeEventListener("visibilitychange", aoVoltarVisivel);
+            window.removeEventListener("focus", aoVoltarVisivel);
+            window.removeEventListener("faces:offline-synced", agendarAtualizacao);
+        };
+    }, []);
+
+    useEffect(() => {
+        try {
+            sessionStorage.setItem(CHAVE_PERIODO, JSON.stringify({
+                de: periodo.de || "",
+                ate: periodo.ate || "",
+                preset: presetAtivo
+            }));
+        } catch {
+            // sem sessionStorage; o periodo fica apenas em memoria
+        }
+    }, [periodo, presetAtivo]);
 
     function escolherPreset(preset) {
         const novoPeriodo = periodoDoPreset(preset);

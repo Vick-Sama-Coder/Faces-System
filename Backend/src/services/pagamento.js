@@ -3,6 +3,7 @@ import Pagamento from '../repository/pagamento.js';
 import Atendimento from '../repository/atendimento.js';
 import Agendamento from '../repository/agendamento.js';
 import Comissao from '../repository/comissao.js';
+import Salario from '../repository/salario.js';
 import Caixa from '../repository/caixa.js';
 import { METODOS_PAGAMENTO, validarSessaoDoDia } from './caixa.js';
 import AuditoriaService from './auditoria.js';
@@ -96,7 +97,8 @@ const registrarPara = async ({ atendimento_id = null, agendamento_id = null }, {
             // A liquidacao total gera as comissoes (RN08/RN10). O estado do
             // atendimento mantem-se Concluido: o pagamento ja nao o altera.
             if (estado === 'Liquidado') {
-                await Comissao.gerarParaAtendimento(tx, atendimento_id);
+                await Comissao.sincronizarParaAtendimento(tx, atendimento_id, { completo: true });
+                await Salario.recalcularProcessamentosPreparados(tx);
             }
 
             await AuditoriaService.registar({
@@ -237,18 +239,17 @@ const anular = async (pagamento_id, { motivo, registado_por }) => {
         // As comissoes so podem existir enquanto o total estiver liquidado.
         if (pagamento.atendimento_id) {
             const atendimento = await Atendimento.findById(pagamento.atendimento_id, tx);
-            await Comissao.deleteParaAtendimento(tx, pagamento.atendimento_id);
 
             // As linhas pre-pagas continuam com comissao mesmo que o restante
-            // atendimento volte a ter saldo em falta.
+            // atendimento volte a ter saldo em falta. Se o atendimento estiver
+            // anulado, a sincronizacao apenas remove as comissoes nao pagas.
             const total = Number(atendimento?.valor_total || 0);
             const pago = Number(await Pagamento.somaParcelas(tx, pagamento.atendimento_id));
 
-            if (total > 0 && pago >= total) {
-                await Comissao.gerarParaAtendimento(tx, pagamento.atendimento_id);
-            } else {
-                await Comissao.gerarParaAtendimento(tx, pagamento.atendimento_id, { apenasAgendamento: true });
-            }
+            await Comissao.sincronizarParaAtendimento(tx, pagamento.atendimento_id, {
+                completo: total > 0 && pago >= total
+            });
+            await Salario.recalcularProcessamentosPreparados(tx);
         }
 
         await AuditoriaService.registar({

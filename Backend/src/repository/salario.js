@@ -196,6 +196,34 @@ const atualizarAssiduidade = async (tx, processamento_id, {
     return linha || null;
 };
 
+//Depois de uma comissao mudar (edicao/anulacao/pagamento de atendimento), os
+//processamentos ainda em Preparado tem de acompanhar. So estes podem mudar;
+//aprovados/pagos ficam fechados. O total usa as comissoes Elegivel do periodo,
+//tal como o processamento inicial.
+const recalcularProcessamentosPreparados = async (executor) => {
+    await executor.execute(sql`
+        update processamento_salarial p
+           set total_comissoes = t.total_comissoes,
+               total_a_pagar = p.salario_base + t.total_comissoes
+                             + p.valor_horas_extras - p.total_deducoes
+          from (
+              select p2.id,
+                     coalesce(sum(c.valor_comissao), 0)::int as total_comissoes
+                from processamento_salarial p2
+                left join comissao c
+                  on c.funcionario_id = p2.funcionario_id
+                 and c.estado = 'Elegivel'
+                 and c.criado_em::date between p2.periodo_inicio and p2.periodo_fim
+                left join atendimento_servico s on s.id = c.atendimento_servico_id
+                left join atendimento a on a.id = s.atendimento_id
+               where p2.estado = 'Preparado'
+                 and (c.id is null or a.estado <> 'Anulado')
+               group by p2.id
+          ) t
+         where p.id = t.id
+    `);
+};
+
 //recalcular a partir das linhas evita guardar totais que divergem das deducoes
 const recalcular = async (tx, processamento_id) => {
     await tx.execute(sql`
@@ -289,6 +317,7 @@ const Salario = {
     substituirDeducoes,
     atualizarAssiduidade,
     recalcular,
+    recalcularProcessamentosPreparados,
     inserirDeducao,
     removerDeducoesPorTipo,
     aprovar,

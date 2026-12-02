@@ -40,10 +40,25 @@ const findAll = async ({ funcionario: funcionarioId, de, ate, estado } = {}) => 
 //Nos servicos consumidos de um agendamento pre-pago a linha do atendimento tem
 //valor zero (a receita foi reconhecida no pagamento); a base da comissao e o
 //preco unitario acordado no agendamento.
-const gerarParaAtendimento = async (tx, atendimento_id, { apenasAgendamento = false } = {}) => {
+const gerarParaAtendimento = async (
+    tx,
+    atendimento_id,
+    { apenasAgendamento = false, atualizar = false } = {}
+) => {
     const filtroAgendamento = apenasAgendamento
         ? sql`and s.agendamento_servico_id is not null`
         : sql``;
+    // Numa edicao o valor/taxa/funcionario podem mudar. Atualizar a linha
+    // existente preserva criado_em (o mes a que a comissao pertence) e evita
+    // que uma correcao mova a comissao para o mes atual.
+    const conflito = atualizar
+        ? sql`do update set
+                  funcionario_id = excluded.funcionario_id,
+                  taxa = excluded.taxa,
+                  base_calculo = excluded.base_calculo,
+                  valor_comissao = excluded.valor_comissao
+                where comissao.estado <> 'Paga'`
+        : sql`do nothing`;
 
     await tx.execute(sql`
         insert into comissao (atendimento_servico_id, funcionario_id, taxa, base_calculo, valor_comissao)
@@ -67,7 +82,7 @@ const gerarParaAtendimento = async (tx, atendimento_id, { apenasAgendamento = fa
          where s.atendimento_id = ${atendimento_id}
            and s.estado = 'Ativo'
            ${filtroAgendamento}
-        on conflict (atendimento_servico_id) do nothing
+        on conflict (atendimento_servico_id) ${conflito}
     `);
 };
 
@@ -86,10 +101,49 @@ const deleteParaAtendimento = async (executor, atendimento_id) => {
     `);
 };
 
+// Remove comissoes nao pagas de linhas que deixaram de ser elegiveis (linha
+// anulada ou servico normal num atendimento que voltou a ter saldo em falta).
+const removerInvalidasParaAtendimento = async (executor, atendimento_id, { completo }) => {
+    const condicaoElegivel = completo
+        ? sql`s.estado = 'Ativo'`
+        : sql`s.estado = 'Ativo' and s.agendamento_servico_id is not null`;
+
+    await executor.execute(sql`
+        delete from comissao c
+         using atendimento_servico s
+         where c.atendimento_servico_id = s.id
+           and s.atendimento_id = ${atendimento_id}
+           and c.estado <> 'Paga'
+           and not (${condicaoElegivel})
+    `);
+};
+
+// Sincroniza as comissoes de um atendimento mantendo as linhas existentes.
+// `completo` indica se todas as linhas ativas ja foram liquidadas; quando
+// falso, so as linhas pre-pagas continuam a gerar comissao.
+const sincronizarParaAtendimento = async (tx, atendimento_id, { completo = false } = {}) => {
+    const resultado = await tx.execute(sql`
+        select estado from atendimento where id = ${atendimento_id}
+    `);
+    const estado = resultado.rows[0]?.estado;
+
+    if (!estado || estado === 'Anulado') {
+        await deleteParaAtendimento(tx, atendimento_id);
+        return;
+    }
+
+    await gerarParaAtendimento(tx, atendimento_id, {
+        apenasAgendamento: !completo,
+        atualizar: true
+    });
+    await removerInvalidasParaAtendimento(tx, atendimento_id, { completo });
+};
+
 const Comissao = {
     findAll,
     gerarParaAtendimento,
-    deleteParaAtendimento
+    deleteParaAtendimento,
+    sincronizarParaAtendimento
 };
 
 export default Comissao;

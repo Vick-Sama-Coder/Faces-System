@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { notificarDadosAlterados } from './dataEvents.js';
 
 const DEFAULT_API_URL = import.meta.env.DEV ? 'http://localhost:5000' : '';
 export const BASE_API = (
@@ -13,6 +14,22 @@ const server = axios.create({
     baseURL: BASE_API || '/',
     withCredentials: true,
     timeout: 60000
+});
+
+// Qualquer escrita bem-sucedida pode mudar totais de relatorios, listas e
+// salarios. O evento permite que as paginas abertas voltem a pedir os dados
+// sem obrigar o utilizador a recarregar a pagina.
+server.interceptors.response.use((response) => {
+    const metodo = String(response.config?.method || 'GET').toUpperCase();
+
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(metodo)) {
+        notificarDadosAlterados({
+            metodo,
+            url: response.config?.url
+        });
+    }
+
+    return response;
 });
 
 // Instancia usada apenas pela sincronizacao da fila offline. Nao tem o adapter

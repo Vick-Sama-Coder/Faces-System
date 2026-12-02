@@ -163,6 +163,8 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
   comissões do período passam a `Paga`.
 - Comissões ainda elegíveis de atendimentos anulados não entram no processamento;
   as já pagas permanecem no histórico salarial.
+- Editar um atendimento atualiza a comissão sem a mudar de mês e recalcula os
+  processamentos `Preparado` do funcionário; folhas `Aprovado`/`Pago` ficam fechadas.
 - Sem interface dedicada; operações disponíveis por API.
 
 ## Relatórios (`/relatorio`) ✅
@@ -178,6 +180,9 @@ Painel interno protegido por sessão, alimentado por `GET /api/dashboard`.
   incluída no total a pagar e no saldo pendente; ao gerar a folha, o valor processado
   substitui a estimativa. A aba de assiduidade permite recalcular faltas e extras e
   refletir tudo no processamento.
+- O relatório volta a carregar os dados após escritas no sistema (atendimentos,
+  pagamentos, assiduidade, despesas, etc.), ao voltar ao separador e ao sincronizar
+  alterações feitas offline; não é necessário recarregar a página.
 
 ## Gestão de utilizadores (`/gestao-utilizadores`) ✅
 

@@ -5,6 +5,7 @@ import Servico from '../repository/servico.js';
 import Funcionario from '../repository/funcionario.js';
 import Pagamento from '../repository/pagamento.js';
 import Comissao from '../repository/comissao.js';
+import Salario from '../repository/salario.js';
 import FidelizacaoService from './fidelizacao.js';
 import AuditoriaService from './auditoria.js';
 import { criarErro } from '../utils/erro.js';
@@ -93,13 +94,10 @@ async function sincronizarComissoes(tx, atendimento_id) {
         );
     }
 
-    await Comissao.deleteParaAtendimento(tx, atendimento_id);
-
-    if (total > 0 && pago >= total) {
-        await Comissao.gerarParaAtendimento(tx, atendimento_id);
-    } else {
-        await Comissao.gerarParaAtendimento(tx, atendimento_id, { apenasAgendamento: true });
-    }
+    await Comissao.sincronizarParaAtendimento(tx, atendimento_id, {
+        completo: total > 0 && pago >= total
+    });
+    await Salario.recalcularProcessamentosPreparados(tx);
 
     return { total, pago };
 }
@@ -709,6 +707,7 @@ const anular = async (id, { motivo, registado_por }) => {
         );
 
         await Comissao.deleteParaAtendimento(tx, id);
+        await Salario.recalcularProcessamentosPreparados(tx);
 
         await AuditoriaService.registar({
             id_utilizador: registado_por,
